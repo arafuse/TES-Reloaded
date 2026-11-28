@@ -1,6 +1,6 @@
 ---
 name: havok-collection-full-sweep
-description: "A collision mesh that is a bare hkNiTriStripsShape (no MOPP/BV tree) is swept triangle-by-triangle on EVERY query: collection agent statics 0x9050F0/0x905370/0x904EB0, castRay 0x915AE0, getAabb 0x9156E0; getNextKey 0x915C60 itself calls getChildShape; the exe has MOPP query code but no MOPP compiler"
+description: "A collision mesh that is a bare hkNiTriStripsShape (no MOPP/BV tree) is swept triangle-by-triangle on EVERY query (agent statics 0x9050F0/0x905370/0x904EB0, castRay 0x915AE0, getAabb 0x9156E0); exe has no MOPP compiler but PyFFI ships mopper.exe; dense-town culprit is Corinthe temple.nif (confirmed), 1.3-1.9 ms after merging"
 metadata:
   node_type: memory
   type: reference
@@ -30,8 +30,10 @@ From disassembly of Oblivion.exe 1.2.416 (`petool.py`) and the dense-town strip-
   took 0.66 of it. A BV tree (MOPP content fix or a runtime key filter) could save at most that, or
   ~1.3 ms if the ~2x fixed-timestep feedback seen for the strip cache holds.
 - Its owner search (pointer graph from each loaded reference's collision object) returns false
-  matches: one shape matched several unrelated NIFs. The 407-triangle mesh is likely
-  `Anequina\Architecture\Corinthe\Palace\Temple.nif` (ElsweyrAnequina.esp), not confirmed.
+  matches: one shape matched several unrelated NIFs.
+- **The mesh is CONFIRMED (PyFFI):** it is the root collision of `Anequina\Architecture\Corinthe\Palace\Temple.nif`. That collision is one bhkNiTriStripsShape (HAV_MAT_HEAVY_STONE) over a single NiTriStripsData with 143 strips, 407 raw / 309 non-degenerate triangles and 573 vertices.
+- **Later runs exceeded the reopen bar.** After shape merging made the frame ~10.5 ms, the sweep total in ProfileFrame runs was 1.28-1.89 ms/frame, above the ~1 ms bar below.
+- **A content fix needs no NifSkope.** PyFFI ships Havok's `mopper.exe` (`pyffi/utils/mopp.py`), and its `opt_packcollision` spell packs strips under a MOPP.
 
 **How to apply:** don't build a collision BV tree for this town; reopen only if a scene's sweep total
 reaches ~1 ms. Havok work belongs in ProtoPlugin ([[protoplugin-sibling]]). See

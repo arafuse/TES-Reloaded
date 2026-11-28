@@ -42,9 +42,18 @@ holding 22-68 NiTriShapes that share only 6-10 textures (building10.nif: 68 shap
 - **Applied to all of `anequina\architecture\corinthe`** (72 NIFs, 1,971 → 435 shapes). The census then matched the prediction: statics 1,141 main-pass and 632 reflection draws, total draws 7,906 → 2,218.
 - **ProfileFrame + census, same session:** Pass:Far 9.75 → 4.35 ms, Pass:Reflection 6.27 → 1.49 ms, FrameTotal 17.92 → 7.73 ms.
 - **PresentMon, same session, 60 s standing still:** median 25.29 → 13.84 ms (p99 29.5 → 18.1), GPU busy 7.58 → 6.38 ms. Both captures probably ran with the census on (CPU busy matches FrameTotal + update), and the census costs per draw, so the census-off saving is likely smaller, about 7-8 ms.
-- **No visual problems** were seen.
+- **No visual problems** were seen. With profiling off, the user reports 100+ FPS at the spot after merging.
 - **What is left:** the census leaves about 170 draws to merge (mostly the vanilla `lights\ironlamphangingshort01.nif`). Statics groups are 720 / 462, so render-time instancing could now remove at most ~590 draws (~0.7 ms); see [[static-draw-instancing-not-worth-it]].
 - The loose estimate (shader programs ignored) matched the strict one, so light-count shader variants never blocked merging.
+
+**Outer-ring LOD swapping: shelved (kill gate).**
+- **Census rings, after merging** (statics by cell ring around the player's cell):
+  - ring 0: 97 main-pass draws
+  - ring 1: 774 main / 513 reflection
+  - ring 2 (the outer ring at uGridsToLoad 5): 272 main / 119 reflection, about 0.47 ms at 1.2 us/draw
+- Only 127 of those outer-ring draws are from models with a loose `_far` mesh.
+- Nothing drawn is beyond 8k units; most draws are 2-8k away (the town itself).
+- **PresentMon, profiling off, same session:** uGridsToLoad 3 vs 5 gave medians of 10.47 vs 10.63 ms, with identical GPU busy (6.35). Unloading the ring entirely, update work included, bought ~0.2 ms. Whether the 3 actually took effect wasn't verified.
 
 **How to apply:** start any far-pass, reflection or Havok work from these numbers. Set ProfileFrame
 to 0 for sampler runs ([[sampling-profiler]]). Havok strip lookups here were dominated by one mesh;
