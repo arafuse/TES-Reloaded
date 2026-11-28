@@ -1,6 +1,6 @@
 ---
 name: dense-town-cpu-budget
-description: "Dense mod-town CPU budget (CPU-bound ~21 ms median with HavokStripCache, GPU ~7 ms): far pass 11.2 ms, water reflection 4.7 ms (3,242 loaded-cell statics), OR shadow maps 1.4 ms; main-pass size bins"
+description: "Dense mod-town CPU budget before and after nifmerge shape merging (draws 7,906 -> 2,218, PresentMon 25.3 -> 13.8 ms with the census on): pass spans, reflection statics, size bins, ~1.2 us per draw"
 metadata:
   node_type: memory
   type: project
@@ -37,10 +37,14 @@ reflection draws, from only 631 / 547 distinct geometry data.
 holding 22-68 NiTriShapes that share only 6-10 textures (building10.nif: 68 shapes, 7 texturing properties,
 3 material properties, no controllers). temple.nif has 134 strips but only 19 textures.
 
-**Per-model census (DrawStats "statics by model"):**
-- Merging each reference's shapes per material would cut statics from 4,315 to 1,047 main-pass draws and from 3,242 to 638 reflection draws. That is 5,871 fewer draws per frame, about 7 ms at 1.2 us/draw (not yet measured).
-- `corinthe\building09.nif` alone is 2,997 of that: 31 references, 57.5 shapes each. building09, 02 and 10 together are 69 %.
-- The loose estimate (shader programs ignored) is the same as the strict one, so light-count shader variants don't block merging.
+**Shape merging (ProtoPlugin `tools/nifmerge.py`):**
+- **Census before merging:** statics were 4,315 main-pass and 3,242 reflection draws. Merging each reference's shapes per material predicted 1,047 and 638. `corinthe\building09.nif` alone was 2,997 of the 5,871 predicted saving (31 references, 57.5 shapes each).
+- **Applied to all of `anequina\architecture\corinthe`** (72 NIFs, 1,971 → 435 shapes). The census then matched the prediction: statics 1,141 main-pass and 632 reflection draws, total draws 7,906 → 2,218.
+- **ProfileFrame + census, same session:** Pass:Far 9.75 → 4.35 ms, Pass:Reflection 6.27 → 1.49 ms, FrameTotal 17.92 → 7.73 ms.
+- **PresentMon, same session, 60 s standing still:** median 25.29 → 13.84 ms (p99 29.5 → 18.1), GPU busy 7.58 → 6.38 ms. Both captures probably ran with the census on (CPU busy matches FrameTotal + update), and the census costs per draw, so the census-off saving is likely smaller, about 7-8 ms.
+- **No visual problems** were seen.
+- **What is left:** the census leaves about 170 draws to merge (mostly the vanilla `lights\ironlamphangingshort01.nif`). Statics groups are 720 / 462, so render-time instancing could now remove at most ~590 draws (~0.7 ms); see [[static-draw-instancing-not-worth-it]].
+- The loose estimate (shader programs ignored) matched the strict one, so light-count shader variants never blocked merging.
 
 **How to apply:** start any far-pass, reflection or Havok work from these numbers. Set ProfileFrame
 to 0 for sampler runs ([[sampling-profiler]]). Havok strip lookups here were dominated by one mesh;
