@@ -75,6 +75,9 @@ namespace DrawStats {
 		/// programs: one draw per surface per pass the busiest shape with that surface needed.
 		struct RefFrame {
 			std::string Model;
+			int Ring = -1;
+			int DistanceBin = 0;
+			bool HasFar = false;
 			unsigned int Draws = 0;
 			std::vector<const void*> Objects;
 			std::vector<UInt64> Strict;
@@ -96,6 +99,24 @@ namespace DrawStats {
 		};
 
 		const int ModelRowsShown = 30;
+
+		/// Statics by where their reference sits: the Chebyshev ring of its exterior cell around the
+		/// player's cell (the last row is interiors and draws without a reference), and the camera's
+		/// distance to its bound's surface.
+		const int RingCount = 6;
+		const char* const RingNames[RingCount] = { "0 (own)", "1", "2", "3", ">=4", "int/none" };
+		const int DistanceBinCount = 6;
+		const char* const DistanceBinNames[DistanceBinCount] = { "<1k", "1-2k", "2-4k", "4-8k", "8-16k", ">=16k" };
+		const float ExteriorCellSize = 4096.0f;
+
+		/// One band over the report window, per pass: references drawn, their draws, and the draws of
+		/// references whose model has a loose `_far` sibling to swap to.
+		struct BandRow {
+			double Refs[Pass_COUNT] = {}, Draws[Pass_COUNT] = {}, FarDraws[Pass_COUNT] = {};
+		};
+		BandRow gRings[RingCount];
+		BandRow gDistanceBins[DistanceBinCount];
+		std::unordered_map<std::string, bool> gHasFar;
 
 		FrameSlot gFrame[Pass_COUNT][Class_COUNT];
 		WindowRow gWindow[Pass_COUNT][Class_COUNT];
@@ -311,6 +332,56 @@ namespace DrawStats {
 				Ms, Draws > 0.0 ? Ms * 1000.0 / Draws : 0.0);
 		}
 
+		/// Whether a model has a loose `_far` sibling under Data\Meshes; BSA contents are not seen.
+		bool HasFarMesh(const std::string& Model) {
+			if (Model.empty() || Model[0] == '(' || Model.size() < 5) return false;
+			auto It = gHasFar.find(Model);
+			if (It != gHasFar.end()) return It->second;
+			std::string Path = "Data\\Meshes\\" + Model.substr(0, Model.size() - 4) + "_far.nif";
+			DWORD Attributes = GetFileAttributesA(Path.c_str());
+			return gHasFar[Model] = Attributes != INVALID_FILE_ATTRIBUTES && !(Attributes & FILE_ATTRIBUTE_DIRECTORY);
+		}
+
+		/// Fills a new reference's ring, distance bin and `_far` availability.
+		void PlaceReference(RefFrame& R, TESObjectREFR* Ref) {
+			R.HasFar = HasFarMesh(R.Model);
+			NiNode* Node = Ref ? Ref->GetNode() : NULL;
+			NiCamera* Camera = WorldSceneGraph ? WorldSceneGraph->camera : NULL;
+			if (Node && Camera) {
+				NiBound* Bound = Node->GetWorldBound();
+				if (Bound) {
+					NiPoint3& Eye = Camera->m_worldTransform.pos;
+					float Dx = Bound->Center.x - Eye.x, Dy = Bound->Center.y - Eye.y, Dz = Bound->Center.z - Eye.z;
+					float Surface = sqrtf(Dx * Dx + Dy * Dy + Dz * Dz) - Bound->Radius;
+					int Bin = 0;
+					for (float Edge = 1024.0f; Bin < DistanceBinCount - 1 && Surface >= Edge; Edge *= 2.0f) Bin++;
+					R.DistanceBin = Bin;
+				}
+			}
+			if (!Ref || !Player || !Player->GetWorldSpace()) return;
+			int Dx = abs((int)floorf(Ref->pos.x / ExteriorCellSize) - (int)floorf(Player->pos.x / ExteriorCellSize));
+			int Dy = abs((int)floorf(Ref->pos.y / ExteriorCellSize) - (int)floorf(Player->pos.y / ExteriorCellSize));
+			R.Ring = (std::min)((std::max)(Dx, Dy), RingCount - 2);
+		}
+
+		void LogBandTable(const char* Title, const char* const* Names, const BandRow* Rows, int Count, double Inv) {
+			Logger::Log("[FrameProfile]   -- statics by %s (per frame; far = draws of references whose model has a loose _far mesh) --", Title);
+			Logger::Log("[FrameProfile]   %-9s | %6s %7s %7s | %6s %7s %7s", "", "main", "", "", "refl", "", "");
+			Logger::Log("[FrameProfile]   %-9s | %6s %7s %7s | %6s %7s %7s", "band", "refs", "draws", "far", "refs", "draws", "far");
+			for (int i = 0; i < Count; i++) {
+				const BandRow& B = Rows[i];
+				if (B.Refs[Pass_Main] + B.Refs[Pass_Reflection] <= 0.0) continue;
+				Logger::Log("[FrameProfile]   %-9s | %6.1f %7.1f %7.1f | %6.1f %7.1f %7.1f", Names[i],
+					B.Refs[Pass_Main] * Inv, B.Draws[Pass_Main] * Inv, B.FarDraws[Pass_Main] * Inv,
+					B.Refs[Pass_Reflection] * Inv, B.Draws[Pass_Reflection] * Inv, B.FarDraws[Pass_Reflection] * Inv);
+			}
+		}
+
+		void LogBands(double Inv) {
+			LogBandTable("cell ring around the player's cell", RingNames, gRings, RingCount, Inv);
+			LogBandTable("camera distance to the bound's surface", DistanceBinNames, gDistanceBins, DistanceBinCount, Inv);
+		}
+
 		/// Right-aligns a long model path so the file name survives the column width.
 		std::string Tail(const std::string& Text, size_t Width) {
 			return Text.size() <= Width ? Text : "~" + Text.substr(Text.size() - (Width - 1));
@@ -441,7 +512,10 @@ namespace DrawStats {
 			const void* Key = Ref ? (const void*)Ref : (const void*)Geometry->m_parent;
 			auto Inserted = gRefFrame[Pass].try_emplace(Key);
 			RefFrame& R = Inserted.first->second;
-			if (Inserted.second) R.Model = ModelLabel(Ref, Geometry->m_parent);
+			if (Inserted.second) {
+				R.Model = ModelLabel(Ref, Geometry->m_parent);
+				PlaceReference(R, Ref);
+			}
 			UInt64 Values = MaterialValueKey(PropertyState);
 			Mix Strict = Material, Loose = Surface;
 			Strict.Add((UInt32)Values);
@@ -500,6 +574,11 @@ namespace DrawStats {
 				M.Objects[p] += (double)R.Objects.size();
 				M.Strict[p] += (double)R.Strict.size();
 				M.Loose[p] += R.LooseDraws();
+				for (BandRow* Band : { &gRings[R.Ring < 0 ? RingCount - 1 : R.Ring], &gDistanceBins[R.DistanceBin] }) {
+					Band->Refs[p] += 1.0;
+					Band->Draws[p] += R.Draws;
+					if (R.HasFar) Band->FarDraws[p] += R.Draws;
+				}
 			}
 			gRefFrame[p].clear();
 		}
@@ -543,6 +622,7 @@ namespace DrawStats {
 			Logger::Log("[FrameProfile]   the floor of instanced draws; runs = draws whose group differs from the previous draw of the pass; lit%% = draws with a light list.");
 			LogSizeBins(Inv);
 			LogModels(Inv);
+			LogBands(Inv);
 			if (!gOtherTops.empty()) {
 				std::vector<std::pair<std::string, unsigned int>> Sorted(gOtherTops.begin(), gOtherTops.end());
 				std::sort(Sorted.begin(), Sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
@@ -561,5 +641,7 @@ namespace DrawStats {
 			for (int b = 0; b < SizeBinCount; b++) gWindowSizeBins[c][b] = 0.0;
 		gOtherTops.clear();
 		gModels.clear();
+		for (BandRow& Band : gRings) Band = BandRow();
+		for (BandRow& Band : gDistanceBins) Band = BandRow();
 	}
 }
