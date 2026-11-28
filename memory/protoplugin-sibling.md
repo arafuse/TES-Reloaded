@@ -34,7 +34,7 @@ Oblivion Reloaded (INI `Data\OBSE\Plugins\ProtoPlugin.ini`). It also vendors a p
   frozen game (VS Break All first; it never suspends threads). Needs a 64-bit Python (WOW64 target).
   Use it for hangs; the VS debugger shows only one thread.
 - `fixmips.py`: adds mip chains to DDS files ([[load-screen-texture-creation]]).
-- `nifmerge.py`: merges a static NIF's shapes that share a material, so each placed copy costs fewer draws (PyFFI; [[dense-town-cpu-budget]]). Pass paths with forward slashes from Git Bash.
+- `nifmerge.py`: merges a static NIF's shapes that share a material, so each placed copy costs fewer draws (PyFFI; [[dense-town-cpu-budget]]). Pass paths with forward slashes from Git Bash. It never merges `Scb*` scabbard shapes (the engine finds them by name) and never removes nodes that were empty before the merge (bones, particle modifiers, attach points).
 
 **Loader-thread deadlock rule.** Any OR hook on a form-load or cell-link path (e.g. FormHook) runs on
 a `BSTaskThread` loader thread and must not take a lock the main thread can hold across an engine
