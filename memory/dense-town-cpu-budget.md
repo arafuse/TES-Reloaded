@@ -46,6 +46,27 @@ holding 22-68 NiTriShapes that share only 6-10 textures (building10.nif: 68 shap
 - **What is left:** the census leaves about 170 draws to merge (mostly the vanilla `lights\ironlamphangingshort01.nif`). Statics groups are 720 / 462, so render-time instancing could now remove at most ~590 draws (~0.7 ms); see [[static-draw-instancing-not-worth-it]].
 - The loose estimate (shader programs ignored) matched the strict one, so light-count shader variants never blocked merging.
 
+**After merging and the temple MOPP** (sampler run, ProfileFrame off; 102.5 FPS with the sampler on):
+- update 3.86 ms/frame, render 5.90 ms/frame
+- the profile is flat: the hottest exclusive site is 0.17 ms/frame
+- by module: d3d9 (DXVK) 1.39 ms, OR 0.61 ms, ntdll 0.63 ms, KERNEL32 0.43 ms, OBSE 0.13 ms
+- the update phase's top sites are scene-graph update work (NiNode downward 0x70A0D0, controllers 0x47C930, bound merge 0x72A6B0)
+- the sampler's inclusive view (top 40, counted per return address) can't split the update phase further
+
+**Per-function sampler tables, same spot** (update 3.95 ms, render 5.72 ms, 103.5 FPS). Shares are heuristic and overlap; stale frames inflate them.
+- **Update:**
+  - AI processing ~1.5 ms: the process-manager chain 0x678510 → 0x677EC0 / 0x674200, plus the actor virtual 0x605770
+  - scripts ~1.2 ms: `Script_RunSomething` 0x517330, `CommandInfo_Execute` 0x5169A0
+  - animation and scene-graph update ~0.75 ms: `ApplyActorAnimData`, NiNode downward 0x70A0D0
+  - Havok step ~0.6 ms
+  - there's no Present wait in the update phase
+  - the 3 KB stack scan misses the top-level frames on deep stacks, so `TES_OnIdle` reads only 63 %
+- **Render:**
+  - draw submission ~2.8 ms (`RenderTriGeometries`; ~2,200 draws at ~1.27 us)
+  - cull ~0.7 ms
+  - water reflection 0.97 ms
+- **A trap:** OR's per-frame functions (`UpdateConstants`, wet actors, volumetric light) showed ~1.0 ms each. That's stale-frame junk; FrameProfiler measures UpdateConstants at 0.1-0.2 ms.
+
 **Outer-ring LOD swapping: shelved (kill gate).**
 - **Census rings, after merging** (statics by cell ring around the player's cell):
   - ring 0: 97 main-pass draws

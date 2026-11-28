@@ -29,6 +29,12 @@ QPC calls pollute the results. Overhead while running is ~0.2-0.5% of one core.
    OblivionReloaded.dll (real PDB). `RenderHook::TrackRender`'s inclusive share
    matching the render phase split is a good sanity check that the scan works.
 
+**Per-phase game-function tables (read these for subsystem cost):**
+- Two extra INCLUSIVE tables, one for UPDATE and one for RENDER, list Oblivion.exe and plugin functions only.
+- They're keyed by function start and count each function at most once per sample, so a share can't pass 100 % of its phase.
+- `Start()` builds the function-start table from the PDBs with SymEnumSymbols, which causes a one-time hitch when the run starts. The STARTED line prints the symbol count; at 0 the tables are skipped.
+- Stale stack frames can still inflate them, so read them as implication, not exact share.
+
 **CALLERS section:** for the top 12 exclusive sites (exact addresses, all phases), the most common
 chains of the first 3 return addresses found above the leaf. Use it to attribute hot system-DLL
 leaves (InterlockedIncrement, critical sections, the idle wait) that the inclusive view can't. The
