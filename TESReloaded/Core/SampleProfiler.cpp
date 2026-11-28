@@ -23,6 +23,7 @@ namespace SampleProfiler {
 		// stays suspended for only a couple of microseconds.
 		const UInt32 StackScanBytes = 3072;
 		const int    MaxModules     = 192;
+		const int    MaxCodeRanges  = 512;
 		const int    TableBits      = 16;
 		const UInt32 TableSize      = 1u << TableBits;
 		const UInt32 TableMax       = (TableSize * 7) / 10; // keep linear probing short
@@ -46,6 +47,15 @@ namespace SampleProfiler {
 		};
 		ModuleEntry gModules[MaxModules];
 		int         gModuleCount = 0;
+
+		// Executable sections of every module, in address order. An image with 64 KB section
+		// alignment (Special K's driver DLLs) has reserved, uncommitted gaps between sections,
+		// so an address inside a module is not necessarily readable; one inside its code is.
+		struct CodeRange { UInt32 Start; UInt32 End; };
+		CodeRange gCode[MaxCodeRanges];
+		int       gCodeCount   = 0;
+		UInt32    gCodeDropped = 0;     // executable sections that did not fit gCode
+		UInt32    gProbeFaults = 0;     // candidates whose call-byte probe faulted (module unloaded)
 
 		// Fixed-capacity open-addressing histogram. Fixed capacity is the point: the
 		// sampler thread must never allocate, because it runs while the main thread
@@ -160,6 +170,25 @@ namespace SampleProfiler {
 
 		// --- modules -----------------------------------------------------------
 
+		// Section headers come in ascending address order, so walking modules sorted by base
+		// leaves gCode sorted too.
+		void AddCodeRanges(UInt32 Base) {
+			__try {
+				const IMAGE_DOS_HEADER* Dos = (const IMAGE_DOS_HEADER*)Base;
+				if (Dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+				const IMAGE_NT_HEADERS32* Nt = (const IMAGE_NT_HEADERS32*)(Base + Dos->e_lfanew);
+				if (Nt->Signature != IMAGE_NT_SIGNATURE) return;
+				const IMAGE_SECTION_HEADER* S = IMAGE_FIRST_SECTION(Nt);
+				for (WORD i = 0; i < Nt->FileHeader.NumberOfSections; i++) {
+					if (!(S[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+					if (gCodeCount >= MaxCodeRanges) { gCodeDropped++; continue; }
+					UInt32 Size = S[i].Misc.VirtualSize ? S[i].Misc.VirtualSize : S[i].SizeOfRawData;
+					gCode[gCodeCount++] = CodeRange{ Base + S[i].VirtualAddress, Base + S[i].VirtualAddress + Size };
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {}
+		}
+
 		// Sorted by base so the per-candidate lookup is a binary search: the inclusive
 		// scan runs this up to MaxPerSample times per sample.
 		void BuildModuleTable() {
@@ -192,6 +221,10 @@ namespace SampleProfiler {
 				while (j >= 0 && gModules[j].Base > Tmp.Base) { gModules[j + 1] = gModules[j]; j--; }
 				gModules[j + 1] = Tmp;
 			}
+
+			gCodeCount = 0;
+			gCodeDropped = 0;
+			for (int i = 0; i < gModuleCount; i++) AddCodeRanges(gModules[i].Base);
 		}
 
 		int ModuleOf(UInt32 Addr) {
@@ -206,26 +239,39 @@ namespace SampleProfiler {
 			return -1;
 		}
 
+		/// True when every byte the call-encoding probe reads, [Ret - 7, Ret), lies in one executable section.
+		bool InCode(UInt32 Ret) {
+			int lo = 0, hi = gCodeCount - 1, found = -1;
+			while (lo <= hi) {
+				int mid = (lo + hi) / 2;
+				if (gCode[mid].Start <= Ret - 7) { found = mid; lo = mid + 1; }
+				else hi = mid - 1;
+			}
+			return found >= 0 && Ret <= gCode[found].End;
+		}
+
 		// A stack dword is treated as a return address when the bytes immediately
 		// before it decode as one of x86's call encodings. This is the standard
 		// heuristic; see the header for what it can and cannot be trusted to say.
-		bool LooksLikeReturnAddress(UInt32 Ret, int Mod) {
-			if (Ret < gModules[Mod].Base + 8) return false;
-			const UInt8* p = (const UInt8*)Ret;
-			if (p[-5] == 0xE8) return true;                             // call rel32
-			if (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10) return true;   // call reg / call [reg]
-			if (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) return true;   // call [reg+disp8]
-			if (p[-4] == 0xFF && (p[-3] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp8]
-			if (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) return true;   // call [disp32] / [reg+disp32]
-			if (p[-7] == 0xFF && (p[-6] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp32]
+		// A module that unloads after the table was built makes the probe fault: that
+		// candidate is dropped and counted, and the rest of the stack is still scanned.
+		bool LooksLikeReturnAddress(UInt32 Ret) {
+			if (!InCode(Ret)) return false;
+			__try {
+				const UInt8* p = (const UInt8*)Ret;
+				if (p[-5] == 0xE8) return true;                             // call rel32
+				if (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10) return true;   // call reg / call [reg]
+				if (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) return true;   // call [reg+disp8]
+				if (p[-4] == 0xFF && (p[-3] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp8]
+				if (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) return true;   // call [disp32] / [reg+disp32]
+				if (p[-7] == 0xFF && (p[-6] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp32]
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) { gProbeFaults++; }
 			return false;
 		}
 
 		// --- sampling ----------------------------------------------------------
 
-		// A module can unload while sampling, and a candidate that was inside it when
-		// the module table was built would then fault on the call-byte probe. One bad
-		// sample is worth dropping; taking the game down mid-test is not.
 		/// The start of the game-module function holding Addr, or 0 when no symbol precedes it.
 		UInt32 FunctionOf(UInt32 Addr) {
 			if (!gFnCount || Addr < gFnStarts[0]) return 0;
@@ -248,21 +294,18 @@ namespace SampleProfiler {
 		}
 
 		int ScanStack(const UInt32* Words, UInt32 WordCount, UInt32* Seen, int SeenCount, int Ph, UInt32* Fns, int& FnCount) {
-			__try {
-				for (UInt32 i = 0; i < WordCount && SeenCount < MaxPerSample; i++) {
-					UInt32 v = Words[i];
-					if (v < 0x10000) continue;
-					int m = ModuleOf(v);
-					if (m < 0 || !LooksLikeReturnAddress(v, m)) continue;
-					int d = 0;
-					for (; d < SeenCount; d++) if (Seen[d] == v) break;
-					if (d < SeenCount) continue;
-					Seen[SeenCount++] = v;
-					Bump(gIncl, v);
-					if (gModules[m].Game) BumpFunction(Ph, v, Fns, FnCount);
-				}
+			for (UInt32 i = 0; i < WordCount && SeenCount < MaxPerSample; i++) {
+				UInt32 v = Words[i];
+				if (v < 0x10000) continue;
+				int m = ModuleOf(v);
+				if (m < 0 || !LooksLikeReturnAddress(v)) continue;
+				int d = 0;
+				for (; d < SeenCount; d++) if (Seen[d] == v) break;
+				if (d < SeenCount) continue;
+				Seen[SeenCount++] = v;
+				Bump(gIncl, v);
+				if (gModules[m].Game) BumpFunction(Ph, v, Fns, FnCount);
 			}
-			__except (EXCEPTION_EXECUTE_HANDLER) {}
 			return SeenCount;
 		}
 
@@ -584,6 +627,8 @@ namespace SampleProfiler {
 				gPhaseCount[1], gPhaseCount[1] * Inv, gPhaseCount[1] * MsPerCount);
 			if (gDropped)     Logger::Log("[Sampler]   WARNING: %u histogram entries dropped (table full); long tail is under-reported.", gDropped);
 			if (gSuspendFail) Logger::Log("[Sampler]   WARNING: %u suspend failures.", gSuspendFail);
+			if (gCodeDropped) Logger::Log("[Sampler]   WARNING: %u executable sections did not fit the code table; their returns are missed.", gCodeDropped);
+			if (gProbeFaults) Logger::Log("[Sampler]   WARNING: %u return-address candidates faulted (module unloaded) and were dropped.", gProbeFaults);
 
 			SymbolsOpen();
 
@@ -689,7 +734,7 @@ namespace SampleProfiler {
 				return;
 			}
 			memset(gModuleSamples, 0, sizeof(gModuleSamples));
-			gSamples = 0; gPhaseCount[0] = gPhaseCount[1] = 0; gDropped = 0; gSuspendFail = 0;
+			gSamples = 0; gPhaseCount[0] = gPhaseCount[1] = 0; gDropped = 0; gSuspendFail = 0; gProbeFaults = 0;
 			InterlockedExchange(&gFrames, 0);
 
 			BuildModuleTable();

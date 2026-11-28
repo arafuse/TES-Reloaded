@@ -23,7 +23,7 @@
 // Two accuracy caveats, both inherent to the technique and neither fixable here:
 //
 //  - The inclusive scan is a HEURISTIC. It accepts a stack dword when it points
-//    into a loaded module and the bytes just before it decode as a call. Stale
+//    into a loaded module's executable section and the bytes just before it decode as a call. Stale
 //    frames left below the live stack pointer therefore produce false positives,
 //    so read inclusive numbers as "this subsystem is implicated", never as an
 //    exact share. Exclusive numbers carry no such caveat.
