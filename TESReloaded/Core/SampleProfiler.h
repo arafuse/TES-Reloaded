@@ -27,9 +27,11 @@
 //    frames left below the live stack pointer therefore produce false positives,
 //    so read inclusive numbers as "this subsystem is implicated", never as an
 //    exact share. Exclusive numbers carry no such caveat.
-//  - A function reached through two different call sites within one stack is
-//    counted twice inclusively, because de-duplication happens on the raw return
-//    address, before symbols exist.
+//  - In the all-samples inclusive table, a function reached through two different
+//    call sites within one stack is counted twice, because de-duplication happens on
+//    the raw return address. The per-phase game-function tables do not have this
+//    problem: Start() reads every Oblivion.exe and plugin symbol start from the PDBs
+//    (a one-time hitch), and each sample counts each such function at most once.
 namespace SampleProfiler {
 
 	// Written by RenderHook::TrackRender, read by the sampler thread. Not
