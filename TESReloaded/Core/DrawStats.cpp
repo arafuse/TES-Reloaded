@@ -63,6 +63,40 @@ namespace DrawStats {
 			bool SpeedTree = false;
 		};
 
+		/// One shape's draws with one surface (textures, alpha, material values) in a reference.
+		struct SurfaceUse {
+			const void* Object;
+			UInt64 Surface;
+			unsigned int Draws;
+		};
+
+		/// One reference's static draws in one pass this frame. Strict merge keys are the full material
+		/// (shader programs included, so light-count variants stay apart). The loose estimate ignores the
+		/// programs: one draw per surface per pass the busiest shape with that surface needed.
+		struct RefFrame {
+			std::string Model;
+			unsigned int Draws = 0;
+			std::vector<const void*> Objects;
+			std::vector<UInt64> Strict;
+			std::vector<SurfaceUse> Surfaces;
+
+			unsigned int LooseDraws() const {
+				std::unordered_map<UInt64, unsigned int> Busiest;
+				for (const SurfaceUse& U : Surfaces) Busiest[U.Surface] = (std::max)(Busiest[U.Surface], U.Draws);
+				unsigned int Total = 0;
+				for (const auto& B : Busiest) Total += B.second;
+				return Total;
+			}
+		};
+
+		/// One model over the report window, per pass: references drawn, draws, and draws if merged.
+		struct ModelRow {
+			double Refs[Pass_COUNT] = {}, Draws[Pass_COUNT] = {}, Objects[Pass_COUNT] = {};
+			double Strict[Pass_COUNT] = {}, Loose[Pass_COUNT] = {};
+		};
+
+		const int ModelRowsShown = 30;
+
 		FrameSlot gFrame[Pass_COUNT][Class_COUNT];
 		WindowRow gWindow[Pass_COUNT][Class_COUNT];
 		UInt64    gLastGroup[Pass_COUNT] = {};
@@ -70,6 +104,102 @@ namespace DrawStats {
 		bool      gRootsValid = false;
 		std::unordered_map<const void*, PropInfo> gPropInfo;  // by vtable, so never stale
 		std::unordered_map<std::string, unsigned int> gOtherTops;
+		std::unordered_map<const NiAVObject*, TESObjectREFR*> gRefByNode;  // rebuilt every frame
+		std::unordered_map<const void*, RefFrame> gRefFrame[Pass_COUNT];
+		std::unordered_map<std::string, ModelRow> gModels;
+
+		template <typename T> void InsertUnique(std::vector<T>& Values, T Value) {
+			if (std::find(Values.begin(), Values.end(), Value) == Values.end()) Values.push_back(Value);
+		}
+
+		void MapCellReferences(TESObjectCELL* Cell) {
+			if (!Cell) return;
+			for (TList<TESObjectREFR>::Entry* Entry = &Cell->objectList.First; Entry; Entry = Entry->next) {
+				TESObjectREFR* Ref = Entry->item;
+				NiNode* Node = Ref ? Ref->GetNode() : NULL;
+				if (Node) gRefByNode[Node] = Ref;
+			}
+		}
+
+		/// Maps every loaded reference's root node to the reference, the same cell walk as OcclusionCulling.
+		void MapReferences() {
+			gRefByNode.clear();
+			if (!Player || !Tes) return;
+			if (Player->GetWorldSpace()) {
+				for (UInt32 x = 0; x < *SettingGridsToLoad; x++)
+					for (UInt32 y = 0; y < *SettingGridsToLoad; y++) MapCellReferences(Tes->gridCellArray->GetCell(x, y));
+			}
+			else {
+				MapCellReferences(Player->parentCell);
+			}
+		}
+
+		/// The base form's TESModel path: statics put it right after TESBoundObject, the other placeable
+		/// types listed here after a TESFullName.
+		const char* ModelPath(TESForm* Base) {
+			if (!Base) return NULL;
+			UInt32 Offset;
+			switch (Base->formType) {
+			case TESForm::FormType::kFormType_Stat: Offset = 0x24; break;
+			case TESForm::FormType::kFormType_Activator:
+			case TESForm::FormType::kFormType_Apparatus:
+			case TESForm::FormType::kFormType_Book:
+			case TESForm::FormType::kFormType_Container:
+			case TESForm::FormType::kFormType_Door:
+			case TESForm::FormType::kFormType_Ingredient:
+			case TESForm::FormType::kFormType_Light:
+			case TESForm::FormType::kFormType_Misc:
+			case TESForm::FormType::kFormType_Flora:
+			case TESForm::FormType::kFormType_Furniture:
+			case TESForm::FormType::kFormType_Weapon:
+			case TESForm::FormType::kFormType_SoulGem:
+			case TESForm::FormType::kFormType_Key:
+			case TESForm::FormType::kFormType_AlchemyItem:
+			case TESForm::FormType::kFormType_SigilStone: Offset = 0x30; break;
+			default: return NULL;
+			}
+			const BSString& Path = ((TESModel*)((UInt8*)Base + Offset))->nifPath;
+			return Path.m_data && Path.m_dataLen > 4 ? Path.m_data : NULL;
+		}
+
+		/// The model label of a static draw's reference: its lower-case model path, or the base form
+		/// when the path is unknown. Without a reference the draw's parent node stands in, so only siblings merge.
+		std::string ModelLabel(TESObjectREFR* Ref, NiAVObject* Fallback) {
+			char Buffer[64];
+			if (!Ref) {
+				_snprintf_s(Buffer, _TRUNCATE, "(no reference) %.40s", Fallback && Fallback->m_pcName ? Fallback->m_pcName : "?");
+				return Buffer;
+			}
+			if (const char* Path = ModelPath(Ref->baseForm)) {
+				std::string Label(Path);
+				std::transform(Label.begin(), Label.end(), Label.begin(), [](char c) { return c == '/' ? '\\' : (char)tolower((unsigned char)c); });
+				if (!Label.compare(0, 7, "meshes\\")) Label.erase(0, 7);
+				return Label;
+			}
+			_snprintf_s(Buffer, _TRUNCATE, "(form %08X type %u)", Ref->baseForm ? Ref->baseForm->refID : 0, Ref->baseForm ? Ref->baseForm->formType : 0);
+			return Buffer;
+		}
+
+		/// The reference whose root node holds the geometry, searched up to the loaded grid; NULL if none.
+		TESObjectREFR* FindReference(NiGeometry* Geometry) {
+			NiAVObject* Object = Geometry;
+			for (int Depth = 0; Object && Object != gRoots.ObjectGrid && Depth < 64; Depth++, Object = Object->m_parent) {
+				auto It = gRefByNode.find(Object);
+				if (It != gRefByNode.end()) return It->second;
+			}
+			return NULL;
+		}
+
+		/// Material colors and alpha by value: merged shapes must agree on them, and the engine gives
+		/// every shape its own property block even when the values match.
+		UInt64 MaterialValueKey(NiPropertyState* PropertyState) {
+			NiMaterialProperty* MatProp = PropertyState ? (NiMaterialProperty*)PropertyState->prop[NiProperty::kType_Material] : NULL;
+			Mix M;
+			if (!MatProp) return M.H;
+			const UInt32* Values = (const UInt32*)&MatProp->amb;
+			for (int i = 0; i < 14; i++) M.Add(Values[i]);
+			return M.H;
+		}
 
 		bool NameStarts(const char* Name, const char* Prefix) {
 			return Name && !strncmp(Name, Prefix, strlen(Prefix));
@@ -97,6 +227,7 @@ namespace DrawStats {
 			gRoots.DistantRef = ChildNamed(LODContainer, "DistantRefLOD");
 			gRoots.LODWater = ChildNamed(LODContainer, "LODWaterRoot");
 			gRoots.LODTrees = ChildNamed(gRoots.DistantRef, "LOD Trees");
+			MapReferences();
 		}
 
 		const PropInfo& PropertyInfo(NiProperty* Prop) {
@@ -180,6 +311,59 @@ namespace DrawStats {
 				Ms, Draws > 0.0 ? Ms * 1000.0 / Draws : 0.0);
 		}
 
+		/// Right-aligns a long model path so the file name survives the column width.
+		std::string Tail(const std::string& Text, size_t Width) {
+			return Text.size() <= Width ? Text : "~" + Text.substr(Text.size() - (Width - 1));
+		}
+
+		/// Statics per model, ranked by main plus reflection draws: references drawn, draws, shapes drawn
+		/// per reference, and the draws left if each reference merged its shapes per material.
+		void LogModels(double Inv) {
+			if (gModels.empty()) return;
+			std::vector<std::pair<const std::string*, const ModelRow*>> Sorted;
+			ModelRow Total;
+			for (const auto& Entry : gModels) {
+				Sorted.push_back({ &Entry.first, &Entry.second });
+				for (int p = 0; p < Pass_COUNT; p++) {
+					Total.Refs[p] += Entry.second.Refs[p];
+					Total.Draws[p] += Entry.second.Draws[p];
+					Total.Objects[p] += Entry.second.Objects[p];
+					Total.Strict[p] += Entry.second.Strict[p];
+					Total.Loose[p] += Entry.second.Loose[p];
+				}
+			}
+			auto Weight = [](const ModelRow& M) { return M.Draws[Pass_Main] + M.Draws[Pass_Reflection]; };
+			auto Saved = [](const ModelRow& M) {
+				double Sum = 0.0;
+				for (int p = 0; p < Pass_COUNT; p++) Sum += M.Draws[p] - M.Strict[p];
+				return Sum;
+			};
+			std::sort(Sorted.begin(), Sorted.end(), [&](const auto& a, const auto& b) { return Weight(*a.second) > Weight(*b.second); });
+
+			Logger::Log("[FrameProfile]   -- statics by model (per frame; merged = draws if each reference merged its shapes per material) --");
+			Logger::Log("[FrameProfile]   %-48s | %26s | %26s | %7s %7s", "", "main pass", "water reflection", "", "");
+			Logger::Log("[FrameProfile]   %-48s | %5s %6s %6s %6s | %5s %6s %6s %6s | %7s %7s",
+				"model", "refs", "draws", "merged", "loose", "refs", "draws", "merged", "loose", "shp/ref", "saved");
+			auto LogRow = [&](const char* Name, const ModelRow& M) {
+				double Refs = M.Refs[Pass_Main] + M.Refs[Pass_Reflection];
+				double Shapes = M.Objects[Pass_Main] + M.Objects[Pass_Reflection];
+				Logger::Log("[FrameProfile]   %-48s | %5.1f %6.1f %6.1f %6.1f | %5.1f %6.1f %6.1f %6.1f | %7.1f %7.1f",
+					Name, M.Refs[Pass_Main] * Inv, M.Draws[Pass_Main] * Inv, M.Strict[Pass_Main] * Inv, M.Loose[Pass_Main] * Inv,
+					M.Refs[Pass_Reflection] * Inv, M.Draws[Pass_Reflection] * Inv, M.Strict[Pass_Reflection] * Inv, M.Loose[Pass_Reflection] * Inv,
+					Refs > 0.0 ? Shapes / Refs : 0.0, Saved(M) * Inv);
+			};
+			double TopSaved = 0.0;
+			for (size_t i = 0; i < Sorted.size() && i < (size_t)ModelRowsShown; i++) {
+				LogRow(Tail(*Sorted[i].first, 48).c_str(), *Sorted[i].second);
+				TopSaved += Saved(*Sorted[i].second);
+			}
+			LogRow("total", Total);
+			double AllSaved = Saved(Total);
+			Logger::Log("[FrameProfile]   %u models; the top %d hold %.0f%% of the strict saving. saved = draws - merged over all passes (shell included).",
+				(unsigned int)Sorted.size(), ModelRowsShown, AllSaved > 0.0 ? 100.0 * TopSaved / AllSaved : 0.0);
+			Logger::Log("[FrameProfile]   merged keeps shader programs apart (light-count variants); loose ignores them. Both need equal textures, alpha and material values.");
+		}
+
 		int SizeBin(NiGeometry* Geometry) {
 			NiCamera* Camera = WorldSceneGraph ? WorldSceneGraph->camera : NULL;
 			NiBound* Bound = Geometry->GetWorldBound();
@@ -236,18 +420,40 @@ namespace DrawStats {
 		if (Class == Class_Other) gOtherTops[Top ? Top : "(no anchor)"]++;
 		if (Pass == Pass_Main) gFrameSizeBins[Class][SizeBin(Geometry)]++;
 
-		Mix Material;
+		Mix Material, Surface;
 		Material.Add(Shader);
 		Material.Add(VertexShader);
 		Material.Add(PixelShader);
-		Material.Add(LightingProp ? *(const void**)LightingProp : NULL);
+		Surface.Add(LightingProp ? *(const void**)LightingProp : NULL);
 		NiAlphaProperty* Alpha = PropertyState ? (NiAlphaProperty*)PropertyState->prop[NiProperty::kType_Alpha] : NULL;
-		Material.Add(Alpha ? (UInt32)Alpha->flags | ((UInt32)Alpha->alphaTestRef << 16) : 0xFFFFFFFF);
+		Surface.Add(Alpha ? (UInt32)Alpha->flags | ((UInt32)Alpha->alphaTestRef << 16) : 0xFFFFFFFF);
 		if (ShaderPass) {
 			for (int i = 0; i < ShaderPass->Stages.end && i < 16; i++) {
 				NiD3DTextureStage* Stage = ShaderPass->Stages.data[i];
-				Material.Add(Stage ? Stage->Texture : NULL);
+				Surface.Add(Stage ? Stage->Texture : NULL);
 			}
+		}
+		Material.Add((UInt32)Surface.H);
+		Material.Add((UInt32)(Surface.H >> 32));
+
+		if (Class == Class_Statics) {
+			TESObjectREFR* Ref = FindReference(Geometry);
+			const void* Key = Ref ? (const void*)Ref : (const void*)Geometry->m_parent;
+			auto Inserted = gRefFrame[Pass].try_emplace(Key);
+			RefFrame& R = Inserted.first->second;
+			if (Inserted.second) R.Model = ModelLabel(Ref, Geometry->m_parent);
+			UInt64 Values = MaterialValueKey(PropertyState);
+			Mix Strict = Material, Loose = Surface;
+			Strict.Add((UInt32)Values);
+			Strict.Add((UInt32)(Values >> 32));
+			Loose.Add((UInt32)Values);
+			Loose.Add((UInt32)(Values >> 32));
+			R.Draws++;
+			InsertUnique<const void*>(R.Objects, Geometry);
+			InsertUnique(R.Strict, Strict.H);
+			auto Use = std::find_if(R.Surfaces.begin(), R.Surfaces.end(), [&](const SurfaceUse& U) { return U.Object == Geometry && U.Surface == Loose.H; });
+			if (Use != R.Surfaces.end()) Use->Draws++;
+			else R.Surfaces.push_back({ Geometry, Loose.H, 1 });
 		}
 		UInt64 LightSet = Info.Lighting ? LightSetKey(LightingProp) : 0;
 
@@ -284,6 +490,18 @@ namespace DrawStats {
 				gWindowSizeBins[c][b] += gFrameSizeBins[c][b];
 				gFrameSizeBins[c][b] = 0;
 			}
+		}
+		for (int p = 0; p < Pass_COUNT; p++) {
+			for (const auto& Entry : gRefFrame[p]) {
+				const RefFrame& R = Entry.second;
+				ModelRow& M = gModels[R.Model];
+				M.Refs[p] += 1.0;
+				M.Draws[p] += R.Draws;
+				M.Objects[p] += (double)R.Objects.size();
+				M.Strict[p] += (double)R.Strict.size();
+				M.Loose[p] += R.LooseDraws();
+			}
+			gRefFrame[p].clear();
 		}
 		for (int p = 0; p < Pass_COUNT; p++) {
 			gLastGroup[p] = 0;
@@ -324,6 +542,7 @@ namespace DrawStats {
 			Logger::Log("[FrameProfile]   columns: geoData/mats/lights/mat+lt/groups are DISTINCT per frame; groups = (geometry data, material, light set),");
 			Logger::Log("[FrameProfile]   the floor of instanced draws; runs = draws whose group differs from the previous draw of the pass; lit%% = draws with a light list.");
 			LogSizeBins(Inv);
+			LogModels(Inv);
 			if (!gOtherTops.empty()) {
 				std::vector<std::pair<std::string, unsigned int>> Sorted(gOtherTops.begin(), gOtherTops.end());
 				std::sort(Sorted.begin(), Sorted.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
@@ -341,5 +560,6 @@ namespace DrawStats {
 		for (int c = 0; c < Class_COUNT; c++)
 			for (int b = 0; b < SizeBinCount; b++) gWindowSizeBins[c][b] = 0.0;
 		gOtherTops.clear();
+		gModels.clear();
 	}
 }
