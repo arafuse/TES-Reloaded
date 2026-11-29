@@ -9,11 +9,10 @@ On native D3D9 (game-folder `d3d9.dll` renamed away), RTX 5070 Ti, the game runs
 ~93-97 on DXVK. PresentMon: 12.67 ms between presents, GPU busy 12.63, CPU busy 6.83,
 MsInPresentAPI 5.82. **The frame is GPU-bound.** The sampler puts a ~5.6 ms/frame driver wait
 (`nvd3dum` → `WaitForSingleObject`) under `NiDX9Renderer::PackSkinnedGeometryBuffer`'s index upload,
-but that is where the CPU happens to block, not the cause: skipping the re-upload (tried in
-ProtoPlugin, 9708 of 9709 uploads skipped) left the same wait under a different, stale game frame.
-`NiDX9Renderer::PresentScene` shows ~5.66 ms/frame inclusive. Present mode was "Composed: Copy with
-GPU GDI"; Special K and NVIDIA Low Latency Mode were ruled out. Full write-up: ProtoPlugin
-`memory/oblivion-skinned-index-reupload-stall.md`.
+but that is only where the CPU happens to block in Present: skipping the re-upload leaves the same
+wait under another game frame. `NiDX9Renderer::PresentScene` shows ~5.66 ms/frame inclusive. Present
+mode is "Composed: Copy with GPU GDI"; Special K and NVIDIA Low Latency Mode are not the cause. Full
+write-up: ProtoPlugin `memory/oblivion-native-d3d9-gpu-bound.md`.
 
 Engine facts from the disassembly:
 - `sub_7781F0` (on renderer `+0x8B4`) is the INDEX buffer helper: it reuses the existing IB if its desc

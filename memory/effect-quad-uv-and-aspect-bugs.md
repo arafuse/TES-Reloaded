@@ -19,7 +19,6 @@ centres** (that changed in D3D10+). So for a quad spanning NDC -1..1 over a view
 pixel i interpolates `u = i/W`, while texel i's centre is `(i+0.5)/W`. The offset closes exactly
 that gap. Removing it makes every fullscreen pass sample on a texel boundary; `LINEAR` then returns a
 2x2 box blur that compounds across the ~15 fullscreen passes per frame, and the whole scene goes soft.
-This trap has already been fallen into once.
 
 Independent corroboration in-tree: `convToImageSpace()` in `Shaders/Water/WaterLens.fx.hlsl`
 builds texcoords from an identical NDC ±1 quad and adds the same half-texel offset.

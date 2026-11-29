@@ -14,5 +14,5 @@ Reverse-engineered (Oblivion 1.2.0.416, disassembly):
 - 0x718A80 = NiTransform::Invert (no camera input); the bone composite is pure scene-graph + passed WorldTransform, so cross-pass reuse with identical transforms is benign.
 
 `ShadowManager::RenderSkinnedGeo` sets `SkinInstance->FrameID = 0xFFFFFFFF` after its draws as
-hygiene, so the game never consumes shadow-pass-stamped state. This cache is not what causes
-reflection artifacts — see [[water-reflection-pass-detection]].
+hygiene, so the game never consumes shadow-pass-stamped state. The cache plays no part in the water
+reflection pass ([[water-reflection-pass-detection]]).

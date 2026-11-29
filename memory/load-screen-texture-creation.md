@@ -5,8 +5,7 @@ metadata:
   type: project
 ---
 
-Measured in the ProtoPlugin repo with its LoadProbe (full write-up there:
-`memory/oblivion-load-screen-shape.md`).
+Full write-up: ProtoPlugin's `memory/oblivion-load-screen-shape.md`.
 
 **OR's hook is on this path.** The engine's one 2D texture create is the call at 0x7610D3 in
 `NiDX9SourceTextureData_LoadTextureFile` (0x760DA0), normally `D3DXCreateTextureFromFileInMemory`
@@ -19,8 +18,8 @@ DXT decode, filter and re-encode at ~35 ns per top-level pixel. Full-mip texture
 One 8192² DXT1 atlas without mips cost 2.26 s on its own; ~11k of the install's ~57k loose DDS files
 ≥64 px lacked a full chain. ProtoPlugin's `tools/fixmips.py` adds the chains offline (mips ≤ 1 only;
 partial chains are cheap); the GPU-side result is unchanged because D3DX built the same chain anyway.
-With fixmips.py and ProtoPlugin's BillboardBatch ([[protoplugin-sibling]]; distant tree billboard
-completion re-inited the whole LOD root per billboard), a cold exterior load went 9.1 s → 2.6 s.
+With fixmips.py applied and ProtoPlugin's BillboardBatch ([[protoplugin-sibling]]), a cold exterior
+load takes ~2.6 s.
 
 **It happens inside the global NiStream lock.** `0xB3FC00` is a recursive critical section entered at
 0x712930 (owner tid `[0xB3FC78]`); NIF loading is serialised process-wide on it. The loader thread

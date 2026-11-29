@@ -15,7 +15,7 @@ depth consumer goes through it: water, the pre-water copy, the near-shell mask.
   on a DXVK device: the depth textures stay empty and near water draws invisibly. Symptom in
   `OblivionReloaded.log`: "NVIDIA detected: NVAPI supported." instead of
   "AMD/Intel detected: RESZ supported."
-- **Fix (in place):** `d3d9.hideNvidiaGpu = True` in the game's `dxvk.conf` (reports an AMD RX 6700 XT).
+- **Fix (set):** `d3d9.hideNvidiaGpu = True` in the game's `dxvk.conf` (reports an AMD RX 6700 XT).
   `dxgi.hideNvidiaGpu` does NOT affect d3d9. OR uses no other vendor hack (ATOC, NVDB, FETCH4, INST),
   so only RESZ changes. On the installed DXVK 3.1.1 the log shows "RESZ supported"; whether 3.1.1 still
   gates on vendor is untested, so keep the spoof.

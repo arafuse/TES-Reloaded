@@ -1,6 +1,6 @@
 ---
 name: volatile-geometry-pack-reuse
-description: "NEVER reuse a PackGeometryBuffer result across draws: volatile geometry repacks into a recycled shared VB pool every call, so a reused pack draws stray triangles"
+description: "PackGeometryBuffers repacks VOLATILE data (+0x2E 0x8000) into a recycled shared vertex-buffer pool on every call; each draw of engine geometry needs its own pack or stray triangles appear; ProtoPlugin's QuietGeometry changes which meshes are volatile"
 metadata:
   type: project
 ---
@@ -13,9 +13,13 @@ only safe to draw right after the pack that made it. (`sub_7781F0` on `+0x8B4` i
 helper, not the vertex pool; see [[native-d3d9-gpu-bound]].) Static geometry returns early (cheap
 check, ~0.6 µs).
 
-**Why:** the pack result is not a property of the mesh but of the moment it was packed. Packing a
-point-light cube item once and reusing it in the other faces drew stray triangles at the light (whole
-cube faces flickering dark near NPCs, whose animated faces are volatile), for a ~0.04 ms saving.
+ProtoPlugin's QuietGeometry ([[protoplugin-sibling]]) moves volatile meshes that stay unchanged to the
+unshared group as MUTABLE, where only dirty data is repacked. So the set of volatile meshes at draw
+time is smaller than the content suggests; the rule below is unchanged.
+
+**Why:** the pack result is a property of the moment it was packed, not of the mesh. Reusing one pack
+across a point-light cube's faces draws stray triangles at the light (faces flickering dark near NPCs,
+whose animated faces are volatile).
 
 **How to apply:** every draw of engine geometry keeps its own Pack*GeometryBuffer call
 immediately before it. Batching or instancing schemes may share a pack only for data known to be

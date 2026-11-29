@@ -19,9 +19,8 @@ can't be shrunk (the engine batches to 228).
 The vertex shaders also read the trail map through vertex sampler 0 (`TESR_GrassTrailTall`), a sampler
 slot, not a constant. [[grass-trail-map]] has the layout and encodings.
 
-**Collision packing:** there is no per-batch collision source list. Tall grass takes one bilinear
-`tex2Dlod` of the tall trail map at the clump's world XY (`GrassTrail.hlsl`), so no source count or
-per-batch slot limit applies. The CPU only sets c253 per geometry in `SetGrassCollisionConstants`
+**Collision:** tall grass takes one bilinear `tex2Dlod` of the tall trail map at the clump's world XY
+(`GrassTrail.hlsl`), so collision needs no per-actor constants. The CPU only sets c253 per geometry in `SetGrassCollisionConstants`
 (RenderHook.cpp, from the instance-staging hook): y push, z flatten, and w = 1 when
 `GrassTrail::TallReaches` says the batch's instance footprint overlaps live tall-grass trail; w = 0
 otherwise, so the `[branch]` skips far batches. c253 is mirrored into `ShaderConst.Grass` so a later
