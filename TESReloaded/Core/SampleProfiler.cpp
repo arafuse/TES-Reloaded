@@ -23,11 +23,13 @@ namespace SampleProfiler {
 		// stays suspended for only a couple of microseconds.
 		const UInt32 StackScanBytes = 3072;
 		const int    MaxModules     = 192;
+		const int    MaxCodeRanges  = 512;
 		const int    TableBits      = 16;
 		const UInt32 TableSize      = 1u << TableBits;
 		const UInt32 TableMax       = (TableSize * 7) / 10; // keep linear probing short
 		const int    MaxPerSample   = 96;                   // unique return addresses kept per sample
 		const int    TopN           = 40;
+		const int    TopFunctions   = 60;                   // rows in each per-phase function table
 		const int    ChainDepth     = 3;                    // return addresses kept per caller chain
 		const int    ChainWords     = ChainDepth + 1;       // the leaf EIP, then the chain, innermost first
 		const int    ChainLeaves    = 12;                   // top exclusive sites given a caller breakdown
@@ -46,6 +48,15 @@ namespace SampleProfiler {
 		ModuleEntry gModules[MaxModules];
 		int         gModuleCount = 0;
 
+		// Executable sections of every module, in address order. An image with 64 KB section
+		// alignment (Special K's driver DLLs) has reserved, uncommitted gaps between sections,
+		// so an address inside a module is not necessarily readable; one inside its code is.
+		struct CodeRange { UInt32 Start; UInt32 End; };
+		CodeRange gCode[MaxCodeRanges];
+		int       gCodeCount   = 0;
+		UInt32    gCodeDropped = 0;     // executable sections that did not fit gCode
+		UInt32    gProbeFaults = 0;     // candidates whose call-byte probe faulted (module unloaded)
+
 		// Fixed-capacity open-addressing histogram. Fixed capacity is the point: the
 		// sampler thread must never allocate, because it runs while the main thread
 		// may be suspended inside the allocator.
@@ -56,6 +67,14 @@ namespace SampleProfiler {
 		};
 		Table  gExcl[2];                    // [0] update phase, [1] render phase
 		Table  gIncl;
+		// Per phase, keyed by the START of each game-module function on the stack, counted at most once
+		// per sample. Answers "what share of the phase ran under this function" without gIncl's double
+		// counting, whose keys are raw return addresses.
+		Table  gInclFn[2];
+		// Sorted start addresses of every Oblivion.exe and plugin symbol, built from the PDBs in Start()
+		// so the sampler can map a return address to its function with a binary search.
+		UInt32* gFnStarts = NULL;
+		UInt32  gFnCount  = 0;
 		// Leaf EIP plus the first return addresses found above it on the stack. For a leaf that keeps
 		// nothing on the stack (InterlockedIncrement, most tiny helpers) the first one is [ESP]: exact.
 		struct ChainTable {
@@ -151,6 +170,25 @@ namespace SampleProfiler {
 
 		// --- modules -----------------------------------------------------------
 
+		// Section headers come in ascending address order, so walking modules sorted by base
+		// leaves gCode sorted too.
+		void AddCodeRanges(UInt32 Base) {
+			__try {
+				const IMAGE_DOS_HEADER* Dos = (const IMAGE_DOS_HEADER*)Base;
+				if (Dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+				const IMAGE_NT_HEADERS32* Nt = (const IMAGE_NT_HEADERS32*)(Base + Dos->e_lfanew);
+				if (Nt->Signature != IMAGE_NT_SIGNATURE) return;
+				const IMAGE_SECTION_HEADER* S = IMAGE_FIRST_SECTION(Nt);
+				for (WORD i = 0; i < Nt->FileHeader.NumberOfSections; i++) {
+					if (!(S[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+					if (gCodeCount >= MaxCodeRanges) { gCodeDropped++; continue; }
+					UInt32 Size = S[i].Misc.VirtualSize ? S[i].Misc.VirtualSize : S[i].SizeOfRawData;
+					gCode[gCodeCount++] = CodeRange{ Base + S[i].VirtualAddress, Base + S[i].VirtualAddress + Size };
+				}
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) {}
+		}
+
 		// Sorted by base so the per-candidate lookup is a binary search: the inclusive
 		// scan runs this up to MaxPerSample times per sample.
 		void BuildModuleTable() {
@@ -183,6 +221,10 @@ namespace SampleProfiler {
 				while (j >= 0 && gModules[j].Base > Tmp.Base) { gModules[j + 1] = gModules[j]; j--; }
 				gModules[j + 1] = Tmp;
 			}
+
+			gCodeCount = 0;
+			gCodeDropped = 0;
+			for (int i = 0; i < gModuleCount; i++) AddCodeRanges(gModules[i].Base);
 		}
 
 		int ModuleOf(UInt32 Addr) {
@@ -197,41 +239,73 @@ namespace SampleProfiler {
 			return -1;
 		}
 
+		/// True when every byte the call-encoding probe reads, [Ret - 7, Ret), lies in one executable section.
+		bool InCode(UInt32 Ret) {
+			int lo = 0, hi = gCodeCount - 1, found = -1;
+			while (lo <= hi) {
+				int mid = (lo + hi) / 2;
+				if (gCode[mid].Start <= Ret - 7) { found = mid; lo = mid + 1; }
+				else hi = mid - 1;
+			}
+			return found >= 0 && Ret <= gCode[found].End;
+		}
+
 		// A stack dword is treated as a return address when the bytes immediately
 		// before it decode as one of x86's call encodings. This is the standard
 		// heuristic; see the header for what it can and cannot be trusted to say.
-		bool LooksLikeReturnAddress(UInt32 Ret, int Mod) {
-			if (Ret < gModules[Mod].Base + 8) return false;
-			const UInt8* p = (const UInt8*)Ret;
-			if (p[-5] == 0xE8) return true;                             // call rel32
-			if (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10) return true;   // call reg / call [reg]
-			if (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) return true;   // call [reg+disp8]
-			if (p[-4] == 0xFF && (p[-3] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp8]
-			if (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) return true;   // call [disp32] / [reg+disp32]
-			if (p[-7] == 0xFF && (p[-6] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp32]
+		// A module that unloads after the table was built makes the probe fault: that
+		// candidate is dropped and counted, and the rest of the stack is still scanned.
+		bool LooksLikeReturnAddress(UInt32 Ret) {
+			if (!InCode(Ret)) return false;
+			__try {
+				const UInt8* p = (const UInt8*)Ret;
+				if (p[-5] == 0xE8) return true;                             // call rel32
+				if (p[-2] == 0xFF && (p[-1] & 0x38) == 0x10) return true;   // call reg / call [reg]
+				if (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) return true;   // call [reg+disp8]
+				if (p[-4] == 0xFF && (p[-3] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp8]
+				if (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) return true;   // call [disp32] / [reg+disp32]
+				if (p[-7] == 0xFF && (p[-6] & 0x38) == 0x10) return true;   // call [reg+idx*s+disp32]
+			}
+			__except (EXCEPTION_EXECUTE_HANDLER) { gProbeFaults++; }
 			return false;
 		}
 
 		// --- sampling ----------------------------------------------------------
 
-		// A module can unload while sampling, and a candidate that was inside it when
-		// the module table was built would then fault on the call-byte probe. One bad
-		// sample is worth dropping; taking the game down mid-test is not.
-		int ScanStack(const UInt32* Words, UInt32 WordCount, UInt32* Seen, int SeenCount) {
-			__try {
-				for (UInt32 i = 0; i < WordCount && SeenCount < MaxPerSample; i++) {
-					UInt32 v = Words[i];
-					if (v < 0x10000) continue;
-					int m = ModuleOf(v);
-					if (m < 0 || !LooksLikeReturnAddress(v, m)) continue;
-					int d = 0;
-					for (; d < SeenCount; d++) if (Seen[d] == v) break;
-					if (d < SeenCount) continue;
-					Seen[SeenCount++] = v;
-					Bump(gIncl, v);
-				}
+		/// The start of the game-module function holding Addr, or 0 when no symbol precedes it.
+		UInt32 FunctionOf(UInt32 Addr) {
+			if (!gFnCount || Addr < gFnStarts[0]) return 0;
+			UInt32 lo = 0, hi = gFnCount - 1;
+			while (lo < hi) {
+				UInt32 mid = (lo + hi + 1) / 2;
+				if (gFnStarts[mid] <= Addr) lo = mid;
+				else hi = mid - 1;
 			}
-			__except (EXCEPTION_EXECUTE_HANDLER) {}
+			return gFnStarts[lo];
+		}
+
+		/// Counts Addr's function once per sample in the phase's function table.
+		void BumpFunction(int Ph, UInt32 Addr, UInt32* Fns, int& FnCount) {
+			UInt32 Fn = FunctionOf(Addr);
+			if (!Fn || FnCount >= MaxPerSample) return;
+			for (int i = 0; i < FnCount; i++) if (Fns[i] == Fn) return;
+			Fns[FnCount++] = Fn;
+			Bump(gInclFn[Ph], Fn);
+		}
+
+		int ScanStack(const UInt32* Words, UInt32 WordCount, UInt32* Seen, int SeenCount, int Ph, UInt32* Fns, int& FnCount) {
+			for (UInt32 i = 0; i < WordCount && SeenCount < MaxPerSample; i++) {
+				UInt32 v = Words[i];
+				if (v < 0x10000) continue;
+				int m = ModuleOf(v);
+				if (m < 0 || !LooksLikeReturnAddress(v)) continue;
+				int d = 0;
+				for (; d < SeenCount; d++) if (Seen[d] == v) break;
+				if (d < SeenCount) continue;
+				Seen[SeenCount++] = v;
+				Bump(gIncl, v);
+				if (gModules[m].Game) BumpFunction(Ph, v, Fns, FnCount);
+			}
 			return SeenCount;
 		}
 
@@ -274,8 +348,11 @@ namespace SampleProfiler {
 			int    SeenCount = 0;
 			Seen[SeenCount++] = Eip;
 			Bump(gIncl, Eip);
+			UInt32 Fns[MaxPerSample];
+			int    FnCount = 0;
+			if (Mod >= 0 && gModules[Mod].Game) BumpFunction(Ph, Eip, Fns, FnCount);
 
-			SeenCount = ScanStack((const UInt32*)StackBuf, Copied / 4, Seen, SeenCount);
+			SeenCount = ScanStack((const UInt32*)StackBuf, Copied / 4, Seen, SeenCount, Ph, Fns, FnCount);
 
 			// Seen holds the leaf, then return addresses in stack order: the chain is its prefix.
 			UInt32 Chain[ChainWords] = {};
@@ -422,7 +499,7 @@ namespace SampleProfiler {
 
 		// MsPerCount converts one sample into milliseconds per frame, so every row is
 		// directly comparable against a FrameProfiler bucket without any arithmetic.
-		void ReportTable(const Table& T, const char* Title, UInt32 Denominator, double MsPerCount, bool MergeBySymbol) {
+		void ReportTable(const Table& T, const char* Title, UInt32 Denominator, double MsPerCount, bool MergeBySymbol, int MaxRows = TopN) {
 			Logger::Log("[Sampler]   -- %s --", Title);
 			if (!T.Key || !Denominator) { Logger::Log("[Sampler]      (no samples)"); return; }
 
@@ -451,7 +528,7 @@ namespace SampleProfiler {
 			}
 
 			std::sort(Rows.begin(), Rows.end(), RowGreater);
-			int Shown = (int)Rows.size() < TopN ? (int)Rows.size() : TopN;
+			int Shown = (int)Rows.size() < MaxRows ? (int)Rows.size() : MaxRows;
 			for (int i = 0; i < Shown; i++) {
 				char Name[512];
 				Describe(Rows[i].Addr, Name, sizeof(Name), NULL);
@@ -550,6 +627,8 @@ namespace SampleProfiler {
 				gPhaseCount[1], gPhaseCount[1] * Inv, gPhaseCount[1] * MsPerCount);
 			if (gDropped)     Logger::Log("[Sampler]   WARNING: %u histogram entries dropped (table full); long tail is under-reported.", gDropped);
 			if (gSuspendFail) Logger::Log("[Sampler]   WARNING: %u suspend failures.", gSuspendFail);
+			if (gCodeDropped) Logger::Log("[Sampler]   WARNING: %u executable sections did not fit the code table; their returns are missed.", gCodeDropped);
+			if (gProbeFaults) Logger::Log("[Sampler]   WARNING: %u return-address candidates faulted (module unloaded) and were dropped.", gProbeFaults);
 
 			SymbolsOpen();
 
@@ -571,10 +650,68 @@ namespace SampleProfiler {
 			ReportTable(gExcl[0], "EXCLUSIVE, UPDATE phase (game logic: AI, Havok, animation, scripts)", gPhaseCount[0], MsPerCount, false);
 			ReportTable(gExcl[1], "EXCLUSIVE, RENDER phase (inside RenderHook::TrackRender)",            gPhaseCount[1], MsPerCount, false);
 			ReportTable(gIncl,    "INCLUSIVE, all samples (heuristic stack scan; merged by function)",   gSamples,       MsPerCount, true);
+			if (gFnCount) {
+				ReportTable(gInclFn[0], "INCLUSIVE, UPDATE phase, game functions (each at most once per sample; % of the phase)", gPhaseCount[0], MsPerCount, false, TopFunctions);
+				ReportTable(gInclFn[1], "INCLUSIVE, RENDER phase, game functions (each at most once per sample; % of the phase)", gPhaseCount[1], MsPerCount, false, TopFunctions);
+			}
+			else Logger::Log("[Sampler]   (no game-module symbols were enumerated; per-function inclusive tables skipped)");
 			ReportChains(MsPerCount);
 
 			SymbolsClose();
 			Logger::Log("[Sampler] ================== end report ==================");
+		}
+
+		// --- function table (built at Start, on the main thread) ----------------
+
+		typedef BOOL (WINAPI* SymEnumSymbols_t)(HANDLE, ULONG64, PCSTR, PSYM_ENUMERATESYMBOLS_CALLBACK, PVOID);
+
+		BOOL CALLBACK CollectFunctionStart(PSYMBOL_INFO Symbol, ULONG, PVOID Context) {
+			const ULONG SymTagFunction = 5, SymTagPublicSymbol = 10;
+			if (Symbol->Tag == SymTagFunction || Symbol->Tag == SymTagPublicSymbol)
+				((std::vector<UInt32>*)Context)->push_back((UInt32)Symbol->Address);
+			return TRUE;
+		}
+
+		/// Fills gFnStarts from the game modules' PDBs. They load eagerly, so starting a run hitches
+		/// once while Oblivion.pdb is read.
+		void BuildFunctionTable() {
+			free(gFnStarts);
+			gFnStarts = NULL;
+			gFnCount = 0;
+			HMODULE DbgHelp = LoadLibraryA("dbghelp.dll");
+			if (!DbgHelp) return;
+			SymSetOptions_t   pSetOptions = (SymSetOptions_t)GetProcAddress(DbgHelp, "SymSetOptions");
+			SymInitialize_t   pInitialize = (SymInitialize_t)GetProcAddress(DbgHelp, "SymInitialize");
+			SymLoadModuleEx_t pLoadModule = (SymLoadModuleEx_t)GetProcAddress(DbgHelp, "SymLoadModuleEx");
+			SymEnumSymbols_t  pEnum       = (SymEnumSymbols_t)GetProcAddress(DbgHelp, "SymEnumSymbols");
+			SymCleanup_t      pCleanup    = (SymCleanup_t)GetProcAddress(DbgHelp, "SymCleanup");
+			std::vector<UInt32> Starts;
+			if (pSetOptions && pInitialize && pLoadModule && pEnum && pCleanup) {
+				char GameDir[MAX_PATH];
+				GetModuleFileNameA(NULL, GameDir, MAX_PATH);
+				char* Slash = strrchr(GameDir, '\\');
+				if (Slash) *Slash = 0;
+				char Search[MAX_PATH * 2];
+				_snprintf(Search, sizeof(Search) - 1, "%s;%s\\Data\\OBSE\\Plugins", GameDir, GameDir);
+				Search[sizeof(Search) - 1] = 0;
+				pSetOptions(SYMOPT_UNDNAME | SYMOPT_NO_PROMPTS | SYMOPT_LOAD_ANYTHING);
+				if (pInitialize(gSymProc, Search, FALSE)) {
+					for (int i = 0; i < gModuleCount; i++) {
+						if (!gModules[i].Game) continue;
+						if (pLoadModule(gSymProc, NULL, gModules[i].Path, NULL, gModules[i].Base, gModules[i].Size, NULL, 0))
+							pEnum(gSymProc, gModules[i].Base, "*", CollectFunctionStart, &Starts);
+					}
+					pCleanup(gSymProc);
+				}
+			}
+			FreeLibrary(DbgHelp);
+			std::sort(Starts.begin(), Starts.end());
+			Starts.erase(std::unique(Starts.begin(), Starts.end()), Starts.end());
+			if (Starts.empty()) return;
+			gFnStarts = (UInt32*)malloc(Starts.size() * sizeof(UInt32));
+			if (!gFnStarts) return;
+			memcpy(gFnStarts, &Starts[0], Starts.size() * sizeof(UInt32));
+			gFnCount = (UInt32)Starts.size();
 		}
 
 		// --- lifecycle ---------------------------------------------------------
@@ -588,18 +725,20 @@ namespace SampleProfiler {
 			gMain = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, GetCurrentThreadId());
 			if (!gMain) { Logger::Log("[Sampler] OpenThread failed (%u); not starting.", GetLastError()); return; }
 
-			if (!AllocTable(gExcl[0]) || !AllocTable(gExcl[1]) || !AllocTable(gIncl) || !AllocChains(gChains, ChainWords) ||
-				!AllocChains(gGameChains, GameChainWords)) {
+			if (!AllocTable(gExcl[0]) || !AllocTable(gExcl[1]) || !AllocTable(gIncl) || !AllocTable(gInclFn[0]) || !AllocTable(gInclFn[1]) ||
+				!AllocChains(gChains, ChainWords) || !AllocChains(gGameChains, GameChainWords)) {
 				Logger::Log("[Sampler] histogram allocation failed; not starting.");
-				FreeTable(gExcl[0]); FreeTable(gExcl[1]); FreeTable(gIncl); FreeChains(gChains); FreeChains(gGameChains);
+				FreeTable(gExcl[0]); FreeTable(gExcl[1]); FreeTable(gIncl); FreeTable(gInclFn[0]); FreeTable(gInclFn[1]);
+				FreeChains(gChains); FreeChains(gGameChains);
 				CloseHandle(gMain); gMain = NULL;
 				return;
 			}
 			memset(gModuleSamples, 0, sizeof(gModuleSamples));
-			gSamples = 0; gPhaseCount[0] = gPhaseCount[1] = 0; gDropped = 0; gSuspendFail = 0;
+			gSamples = 0; gPhaseCount[0] = gPhaseCount[1] = 0; gDropped = 0; gSuspendFail = 0; gProbeFaults = 0;
 			InterlockedExchange(&gFrames, 0);
 
 			BuildModuleTable();
+			BuildFunctionTable();
 
 			LARGE_INTEGER f, t;
 			QueryPerformanceFrequency(&f); gQpcFreq = f.QuadPart;
@@ -617,8 +756,8 @@ namespace SampleProfiler {
 				return;
 			}
 			SetThreadPriority(gThread, THREAD_PRIORITY_HIGHEST);
-			Logger::Log("[Sampler] STARTED at %d Hz, %u modules, stack ceiling 0x%08X. Press the key again to stop and report.",
-				gHz, gModuleCount, gStackBase);
+			Logger::Log("[Sampler] STARTED at %d Hz, %u modules, %u game-module symbols, stack ceiling 0x%08X. Press the key again to stop and report.",
+				gHz, gModuleCount, gFnCount, gStackBase);
 		}
 
 		void Stop() {
@@ -637,7 +776,9 @@ namespace SampleProfiler {
 			Logger::Log("[Sampler] STOPPED.");
 			Report();
 
-			FreeTable(gExcl[0]); FreeTable(gExcl[1]); FreeTable(gIncl); FreeChains(gChains); FreeChains(gGameChains);
+			FreeTable(gExcl[0]); FreeTable(gExcl[1]); FreeTable(gIncl); FreeTable(gInclFn[0]); FreeTable(gInclFn[1]);
+			FreeChains(gChains); FreeChains(gGameChains);
+			free(gFnStarts); gFnStarts = NULL; gFnCount = 0;
 			if (gMain) { CloseHandle(gMain); gMain = NULL; }
 		}
 

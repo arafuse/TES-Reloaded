@@ -11,6 +11,8 @@ class NiD3DPixelShaderEx;
 // of the nested engine call. That time excludes the engine's accumulator and sort work before the
 // hook, so it is a floor for the per-draw engine cost, not the whole of it. The water reflection
 // pass gets the same table, and main-pass draws are also binned by their bound's on-screen size.
+// Static draws are also attributed to their reference's model, and the report ranks models by draws
+// next to the draws left if each reference's shapes were merged per material (offline NIF merging).
 namespace DrawStats {
 
 	enum Pass { Pass_Main, Pass_Shell, Pass_Reflection, Pass_COUNT };
