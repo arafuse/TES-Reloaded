@@ -13,8 +13,9 @@ forward XY, …, fade start, end distance, half-FOV). Main thread, called per lo
 (`128 × [0xB35BF0]` wide). Squares beyond the end distance are skipped. A square closer than
 **512 units** (dist² < 262144, `0xA47B18`) to the camera is ALWAYS generated; otherwise it is generated
 only if a corner is inside the view cone, and squares wholly outside the cone are REMOVED
-(`sub_7C2990` tile key → `sub_7C3980`). In practice the player's grass is present even with the
-third-person camera 610–650 units away (the player is in the view cone).
+(`sub_7C2990` tile key → `sub_7C3980`). ProtoPlugin's GrassRetain ([[protoplugin-sibling]], on by
+default) turns that last cone test into a jump at 0x4EB7D2, so off-cone squares are kept, and it skips
+grass passes while the player is stationary (0x66C162).
 
 **Per grass type, `sub_4EA8A0`:** places instances (`GetTerrainHeight` for z) into scratch arrays
 `[0xB36098]` (float3 pos) / `[0xB3609C]` (float), then `sub_7C4F50` packs them into batches.

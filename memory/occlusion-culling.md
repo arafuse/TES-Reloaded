@@ -22,14 +22,14 @@ and the tracked template INI both 1). Pure math lives in `OcclusionCullMath.h`
 - **Own cost (`ProfileFrame = 1`, town):** `Occ:Begin` 0.26 ms (results read plus the cell walk),
   `Occ:Issue` 0.18 ms (1255 queries), `Occ:End` 0.001 ms. About 5 % of the saving, so a CHC++-style
   re-query interval isn't worth it.
-- The town is still CPU-bound after culling ([[dense-town-cpu-budget]]).
+- These town numbers predate the town's shape merging ([[dense-town-cpu-budget]]); the town is still
+  CPU-bound with culling on.
 - **Actors** (`[Main] OcclusionCullActors`: 0 off, 1 query and count only, **2 cull, the default**;
   `OcclusionActorMargin` 48 world units added to the query bound for movement during the frame of
   lag). Dense town, `ProfileFrame` + census, same session, mode 1 vs 2: ~29 of 32 queried actors
   hidden (4-5 more inside 1024 always drawn); far-pass actor draws 718 -> 160 and 688 -> 226;
-  `Pass:Far` 12.29 -> 8.56 and 11.99 -> 8.85 ms; FrameTotal ~19.5 -> ~16.3. A hidden actor costs
-  ~6.8 us per draw (~110 us per actor), ~3x a static draw. PresentMon with mode 2: median 19.18 ms
-  (CPU-bound, GPU busy 7.8); no same-session mode-1 capture. User saw no visual problems.
+  `Pass:Far` 12.29 -> 8.56 and 11.99 -> 8.85 ms. A hidden actor costs ~6.8 us per draw (~110 us per
+  actor), ~3x a static draw.
 - **Visual behaviour:** nothing pops in while walking or turning normally. Objects within
   `OcclusionAlwaysDrawDistance` (1024) are never culled. A camera jump of more than
   `OcclusionCameraCutDistance` (128), a world change, or a load draws everything for one frame.

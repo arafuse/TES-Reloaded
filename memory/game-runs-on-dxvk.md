@@ -31,11 +31,10 @@ What it changes:
   only locks then. In 3.1.1 the lock is a recursive spinlock inlined into ~130 API entry points
   (`call [GetCurrentThreadId]`, `lock cmpxchg [device+0x580]`, spinning with `pause`; released with
   `xchg [owner], 0`); samples land on the instruction after either one. Uncontended but expensive:
-  ~0.33 ms/frame in the usual test scene (1.22 ms/frame was measured in combat on 2.7.1, when the
-  shadow passes still issued ~33k draws per frame).
+  ~0.33 ms/frame in the usual test scene.
   Cost scales with API call count, ours included (`ShaderRecord::SetCT`, `DrawGeoArrays`,
-  per-bone constants). Fewer calls is the only lever: dropping `D3DCREATE_MULTITHREADED` is not an
-  option, because the loader thread creates textures ([[dxvk-combat-cpu-headroom]]).
+  per-bone constants). Fewer calls is OR's only lever: the loader thread creates textures, so OR keeps
+  `D3DCREATE_MULTITHREADED` ([[dxvk-combat-cpu-headroom]]).
 - `floatEmulation = Strict` is DXVK's most expensive float mode. Untested GPU lever: A/B it against
   `True`, and watch for black or NaN pixels, which may be why it was set.
 

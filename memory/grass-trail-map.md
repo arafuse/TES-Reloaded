@@ -5,8 +5,7 @@ metadata:
   type: project
 ---
 
-Grass and shrub collision is a CPU-written trail map of three RGBA16 textures, not per-batch source
-slots. Source: `TESReloaded/Core/GrassTrailMap.{h,cpp}` (pure C++, no D3D), `TESReloaded/Core/GrassTrail.{h,cpp}`
+Grass and shrub collision is a CPU-written trail map of three RGBA16 textures. Source: `TESReloaded/Core/GrassTrailMap.{h,cpp}` (pure C++, no D3D), `TESReloaded/Core/GrassTrail.{h,cpp}`
 (engine side), `OblivionReloaded/Shaders/Grass/Includes/GrassTrail.hlsl`.
 
 **Window and cells.** 512 x 512 cells, 8 world units each, 4096 units across, toroidal addressing
@@ -101,12 +100,12 @@ with `cl` (vcvars32) and runs `Tools/Tests/GrassTrailMapTest.cpp`. It prints `Gr
 
 **Why this design:** storing when a cell was pressed, instead of how bent it is now, makes the wake
 continuous, lets recovery follow the setting, and means a scene only uploads what actors keep
-restamping. Per-batch source slots (a few footprint points per actor) left most of the wake empty at
-walking speed. A GPU-stamped map was rejected because the frame is GPU-bound ([[gpu-frame-breakdown]]).
+restamping. A map sampled per clump covers the whole wake, which a few per-batch footprint points per
+actor cannot. It is CPU-written because the frame is GPU-bound ([[gpu-frame-breakdown]]).
 
-**How to apply:** do not reintroduce per-batch source packing or cell-0 "cleared" values. Keep the
-neutral encoding, the time-keeping sweep, and the ring when changing the stamp or sweep. Use the device
-sampler path for any new vertex-texture sampler. Run the core test after any change to `GrassTrailMap.cpp`.
+**How to apply:** never use 0 as a "cleared" value. Keep the neutral encoding, the time-keeping sweep,
+and the ring when changing the stamp or sweep. Use the device sampler path for any new vertex-texture
+sampler. Run the core test after any change to `GrassTrailMap.cpp`.
 
 Related: [[grass-manager-generation]], [[grass-batched-per-geometry-hook]], [[d3d9-gpu-readback-stall]],
 [[game-runs-on-dxvk]].

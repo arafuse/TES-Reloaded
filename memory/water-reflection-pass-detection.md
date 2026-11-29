@@ -24,8 +24,6 @@ Verified by in-game logging + disassembly (Oblivion 1.2.0.416):
   call at 0x4D040B, restored before the second call 0x4D04A8, read by many shader-setup funcs) but is
   NOT set on the observed reflection path. The NiSkinInstance::FrameID bone cache is also unrelated
   (see [[skinning-bone-matrix-cache]]).
-- Debugging discriminator: log camera ptr + RT dimensions at every WSG render, every apply
-  execution, and the water-bind trigger.
 
 **Reflection pass structure:**
 - `NiRenderer_ReflectionPass` 0x49BEF0 is called once per frame from 0x49E9BF. Global byte

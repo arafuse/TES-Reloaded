@@ -36,7 +36,7 @@ the engine never has one. The Oblivion WTHR record carries only `windSpeed` (Sky
 - Grass sway clock (`CreateWindHook`): the 0x7E90AE call (6 bytes, NOP the 6th) goes to a naked thunk
   that passes esi; it returns a double-precision clock wrapped to one cycle of that Rate. The clock
   advances in `UpdateWind` by frame seconds x 30 (reference timescale) x Grass.ini `SwaySpeed`, so sway
-  no longer follows the timescale.
+  does not follow the timescale (vanilla sway does).
 - Rain.fx and Snow.fx rotate the view ray by `WindSlantRotation` (`Precipitations/PrecipitationWind.hlsl`,
   Rodrigues: wind-tilted axis onto +Z, folded into the preshader) before `cylindrical()`. Tilt =
   `TESR_PrecipitationSlant` (x = `[Rain] Slant`, y = `[Snow] Slant`) × wind speed.

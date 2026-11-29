@@ -1,6 +1,6 @@
 ---
 name: animation-transition-engine
-description: "How ActorAnimData starts/stops sequences and picks blend times (PlaySequence 0x474530, StopSequence 0x470FC0, +0xC4 no-blend flag); the AnimationBlending hooks now live in ProtoPlugin"
+description: "How ActorAnimData starts/stops sequences and picks blend times (PlaySequence 0x474530, StopSequence 0x470FC0, +0xC4 no-blend flag); the AnimationBlending hooks live in ProtoPlugin"
 metadata:
   type: reference
 ---
@@ -14,9 +14,7 @@ overlays snap back. The ActorAnimData `+0xC4` byte marks the next start as a del
 **The hooks live in ProtoPlugin** ([[protoplugin-sibling]]): `ProtoPlugin/AnimationBlending.cpp`,
 `[Animation]` in `ProtoPlugin.ini` (`fMinBlendTime` 0.25, `fActionMinBlendTime` 0.1,
 `fStopBlendTime` 0.2, `bLogTransitions`). The full write-up (blend selection, slot fan-out,
-instant-stop call sites) is ProtoPlugin's `memory/module-animationblending.md`. OR's
-`[AnimationBlending]` section and `[Develop] LogAnimationBlending` are gone; leftover lines in an old
-INI are ignored.
+instant-stop call sites) is ProtoPlugin's `memory/module-animationblending.md`.
 
 **How to apply:** never patch `0x4748D3`-`0x4748E1` or the entry of `0x470FC0` from OR.
 
