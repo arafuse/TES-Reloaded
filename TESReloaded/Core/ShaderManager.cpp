@@ -269,6 +269,8 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.CollisionParams;
 	else if (!strcmp(Name, "TESR_GrassTrailWindow"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailWindow;
+	else if (!strcmp(Name, "TESR_GrassTrailFarWindow"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailFarWindow;
 	else if (!strcmp(Name, "TESR_GrassTrailTime"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailTime;
 	else if (!strcmp(Name, "TESR_GroundcoverPressParams"))
@@ -1968,11 +1970,9 @@ static void ApplyGrassDensitySettings(int density) {
 const int kGrassMaxNPCs = 16;
 static_assert(1 + kGrassMaxNPCs <= ShaderManager::GrassMaxSources, "grass collision source list too small");
 
-// Actors stamped into the grass trail map besides the player.
-const int kGrassMaxTrailActors = 64;
-
-// Half the trail map window: actors farther than this on either axis cannot be stamped.
-const float kGrassTrailHalfWindow = 2048.0f;
+// Actors stamped into the grass trail maps besides the player, nearest first. The fine map only
+// takes the ones inside its window; the far map takes all of them.
+const int kGrassMaxTrailActors = 128;
 
 struct TrailActor { GrassTrail::Stamper stamper; float distSq; };
 
@@ -2089,7 +2089,7 @@ static bool GrassSphereInView(const GrassViewCull& cull, float x, float y, float
 }
 
 // collisionRadius is the unscaled tall-grass collision radius; each actor's own scale is applied to it
-// for the view test. Living actors inside the trail map window are also collected as trail stampers,
+// for the view test. Living actors within the grass draw distance are also collected as trail stampers,
 // without the view cull, so an off-screen actor still leaves a wake.
 static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESObjectREFR* player,
                                         ActorDist nearest[], int& count, float maxTrackDistSq,
@@ -2104,12 +2104,10 @@ static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESO
 					float dx = ref->pos.x - player->pos.x;
 					float dy = ref->pos.y - player->pos.y;
 					float distSq = dx * dx + dy * dy;
-					if (fabsf(dx) < kGrassTrailHalfWindow && fabsf(dy) < kGrassTrailHalfWindow) {
-						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, GrassActorRadiusScale(ref) }, distSq };
-						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
-					}
 					if (distSq < maxTrackDistSq) {
 						float scale = GrassActorRadiusScale(ref);
+						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, scale }, distSq };
+						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
 						float cullRadius = collisionRadius * scale + kGrassActorHalfHeight + kGrassViewMargin;
 						if (GrassSphereInView(cull, ref->pos.x, ref->pos.y, ref->pos.z + kGrassActorHalfHeight, cullRadius))
 							TryInsertActor(nearest, count, { ref->pos.x, ref->pos.y, distSq, scale });
@@ -2193,6 +2191,7 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 	GrassTrail::Constants trailConsts = {};
 	GrassTrail::Update(stampers, stamperCount, Player->pos.x, Player->pos.y, Player->GetWorldSpace(), trailConsts);
 	ShaderConst.Grass.TrailWindow = trailConsts.Window;
+	ShaderConst.Grass.TrailFarWindow = trailConsts.FarWindow;
 	ShaderConst.Grass.TrailTime = trailConsts.Time;
 }
 

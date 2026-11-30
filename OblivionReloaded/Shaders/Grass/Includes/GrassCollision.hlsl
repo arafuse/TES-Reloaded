@@ -1,10 +1,12 @@
 // Grass collision, shared by every GRASS vertex shader override.
 //
-// Blades are bent by the grass trail map (see GrassTrail.hlsl): one bilinear fetch of the tall-grass
+// Blades are bent by the grass trail map (see GrassTrail.hlsl): a bilinear fetch of the tall-grass
 // layer at the blade's world XY gives the push vector, flatten peak and press time, and the spring
-// weight turns those into the current bend. The includer declares TESR_GrassTrailWindow (c249),
-// TESR_GrassTrailTime (c250), TESR_GrassCollisionParams (c253: y push strength, z flatten strength,
-// w = 1 when the trail reaches the batch) and TESR_GrassTrailTall on vertex sampler 0.
+// weight turns those into the current bend. Past the fine map's window the coarse far map takes over.
+// The includer declares TESR_GrassTrailWindow (c249), TESR_GrassTrailTime (c250),
+// TESR_GrassTrailFarWindow (c251), TESR_GrassCollisionParams (c253: y push strength, z flatten
+// strength, w = 1 when either trail reaches the batch), TESR_GrassTrailTall on vertex sampler 0 and
+// TESR_GrassTrailFarTall on vertex sampler 1.
 //
 // The bend is limited by the vertex's height above the root, as a blade can only lean and sink
 // as far as it is tall. Short groundcover is pressed in place instead of sliding as one patch.
@@ -17,13 +19,11 @@ float3 GrassCollisionDisplacementLive(float2 BladeXY, float TipWeight, float Bla
     float pushStr = TESR_GrassCollisionParams.y;
     float flatStr = TESR_GrassCollisionParams.z;
 
-    float4 cell = tex2Dlod(TESR_GrassTrailTall, GrassTrailUV(BladeXY));
-    float w = GrassTrailSpring(cell.a) * GrassTrailEdgeFade(BladeXY);
-    float2 push = cell.rg * 2.0 - 1.0;
+    float3 bend = GrassTrailBend(TESR_GrassTrailTall, TESR_GrassTrailWindow, TESR_GrassTrailFarTall, TESR_GrassTrailFarWindow, BladeXY);
 
     float3 collisionDisp;
-    collisionDisp.xy = push * w * pushStr * TipWeight;
-    collisionDisp.z = -cell.b * w * flatStr * TipWeight;
+    collisionDisp.xy = bend.xy * pushStr * TipWeight;
+    collisionDisp.z = -bend.z * flatStr * TipWeight;
 
     float h = max(BladeHeight, 0.0);
     float maxBend = h * GrassCollisionMaxBend;

@@ -13,12 +13,14 @@ namespace GrassTrailMap {
 
 /// Cells per side of the square window.
 const int   kSize = 512;
-/// World units per cell.
+/// World units per cell of the fine map.
 const float kCellSize = 8.0f;
+/// World units per cell of the coarse far map, which covers actors out to the grass draw distance.
+const float kFarCellSize = 64.0f;
 /// Seconds after which the stored press time wraps.
 const float kTimePeriod = 256.0f;
-/// Per-axis distance from the window centre at which the window recentres on the player.
-const float kRecentreDistance = 512.0f;
+/// Per-axis distance from the window centre, in cells, at which the window recentres on the player.
+const int   kRecentreCells = 64;
 /// Rows swept for expired cells per layer per BeginFrame.
 const int   kSweepRowsPerFrame = 8;
 /// Ground pull vectors are stored divided by this.
@@ -53,8 +55,9 @@ struct CellValue { float VecX, VecY, Peak, TimeN; };
 /// The three-layer trail map.
 class Map {
 public:
-	/// Creates the map in the Reset state.
-	Map();
+	/// Creates the map in the Reset state with cells of CellSize world units. Without ground the
+	/// ground layer has no storage and ignores stamps.
+	explicit Map(float CellSize = kCellSize, bool WithGround = true);
 	/// Clears every layer, forgets the window and marks everything dirty.
 	void Reset();
 	/// Advances the clock, recentres the window on the player and sweeps expired rows.
@@ -68,6 +71,13 @@ public:
 	const uint16_t* Data(LayerId Layer) const;
 	/// World bounds of live peaks (padded by the bilinear footprint), intersected with the window; false when none.
 	bool LiveBounds(LayerId Layer, WorldBounds& Out) const;
+	/// True when a bilinear fetch anywhere in the box can read a live cell, judged by each row's live span.
+	/// Tighter than LiveBounds when the live cells are scattered.
+	bool LiveIn(LayerId Layer, const WorldBounds& Box) const;
+	/// World units per cell.
+	float CellSize() const;
+	/// World units across the window.
+	float WindowSize() const;
 	/// World X of the window corner.
 	float OriginX() const;
 	/// World Y of the window corner.
@@ -85,6 +95,7 @@ public:
 
 private:
 	struct Layer {
+		bool Enabled;
 		std::vector<uint16_t> Cells;
 		std::vector<char> Live;
 		std::vector<int> LiveMin, LiveMax;
@@ -101,7 +112,10 @@ private:
 	float Weight(LayerId Id, uint16_t Peak, uint16_t TimeValue) const;
 	void StampLayer(LayerId Id, const Source& S, float Radius);
 	bool InWindow(int CellX, int CellY) const;
+	int CellOf(float World) const;
+	const uint16_t* TexelAt(LayerId Id, float WorldX, float WorldY) const;
 
+	float CellSizeValue;
 	Layer Layers[Layer_Count];
 	bool HasWindow;
 	int OriginCellX, OriginCellY;

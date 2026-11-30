@@ -1,14 +1,16 @@
 #pragma once
 
 /// Engine side of the grass trail: owns the trail textures (tall grass, groundcover, shrubs), feeds actor stamps into
-/// GrassTrailMap, uploads only the dirty bands and exposes the shader constants.
+/// GrassTrailMap, uploads only the dirty bands and exposes the shader constants. A fine map follows the player;
+/// a coarse far map (tall grass and shrubs, no groundcover) covers actors out to the grass draw distance.
 namespace GrassTrail {
 
 /// One actor pressing grass this frame.
 struct Stamper { UInt32 RefId; float X, Y, RadiusScale; };
 
-/// Per-frame constants: Window = (originX, originY, 4096, 1/4096); Time = (nowN, period, 1/recovery, omega).
-struct Constants { D3DXVECTOR4 Window, Time; };
+/// Per-frame constants: Window and FarWindow = (originX, originY, size, 1/size) of the fine and far maps;
+/// Time = (nowN, period, 1/recovery, omega), shared by both maps.
+struct Constants { D3DXVECTOR4 Window, FarWindow, Time; };
 
 /// Creates the trail textures; must run before any shader record loads its samplers.
 void Create(IDirect3DDevice9* Device);
@@ -29,13 +31,13 @@ bool GroundEnabled();
 /// True when the shrub bending layer is usable; it needs vertex texture fetch, like the tall-grass layer.
 bool ShrubEnabled();
 
-/// True when live tall-grass trail overlaps the world-space box.
+/// True when live tall-grass trail of either map overlaps the world-space box.
 bool TallReaches(float MinX, float MinY, float MaxX, float MaxY);
 
 /// True when live groundcover trail overlaps the world-space box.
 bool GroundReaches(float MinX, float MinY, float MaxX, float MaxY);
 
-/// True when live shrub trail overlaps the world-space box.
+/// True when live shrub trail of either map overlaps the world-space box.
 bool ShrubReaches(float MinX, float MinY, float MaxX, float MaxY);
 
 /// The tall-grass trail texture, or NULL.
@@ -46,5 +48,11 @@ IDirect3DTexture9* GroundTexture();
 
 /// The shrub trail texture, or NULL.
 IDirect3DTexture9* ShrubTexture();
+
+/// The far map's tall-grass trail texture, or NULL.
+IDirect3DTexture9* FarTallTexture();
+
+/// The far map's shrub trail texture, or NULL.
+IDirect3DTexture9* FarShrubTexture();
 
 }

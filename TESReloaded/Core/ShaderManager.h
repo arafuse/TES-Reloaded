@@ -112,6 +112,8 @@ struct ShaderConstants {
 		D3DXVECTOR4		CollisionParams;
 		/// Trail map window (VS c249, PS c33): (originX, originY, 4096, 1/4096) in world units.
 		D3DXVECTOR4		TrailWindow;
+		/// Far trail map window (grass VS c251, tree VS c246): (originX, originY, size, 1/size) in world units.
+		D3DXVECTOR4		TrailFarWindow;
 		/// Trail map clock (VS c250, PS c34): (nowN, period, 1/recovery, omega).
 		D3DXVECTOR4		TrailTime;
 		/// Groundcover press (grass PS c32): x unused, y per-draw strength (0 = not pressed), z darkening, w drawn model's height.

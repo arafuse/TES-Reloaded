@@ -9,6 +9,8 @@
 #define WordGrassTrailTall "TESR_GrassTrailTall"
 #define WordGrassTrailGround "TESR_GrassTrailGround"
 #define WordGrassTrailShrub "TESR_GrassTrailShrub"
+#define WordGrassTrailFarTall "TESR_GrassTrailFarTall"
+#define WordGrassTrailFarShrub "TESR_GrassTrailFarShrub"
 #define WordShadowMapBufferNear "TESR_ShadowMapBufferNear"
 #define WordShadowMapBufferFar "TESR_ShadowMapBufferFar"
 #define WordShadowMapBufferSkin "TESR_ShadowMapBufferSkin"
@@ -44,6 +46,8 @@ enum TextureRecordType {
 	TextureRecordType_GrassTrailTall,
 	TextureRecordType_GrassTrailGround,
 	TextureRecordType_GrassTrailShrub,
+	TextureRecordType_GrassTrailFarTall,
+	TextureRecordType_GrassTrailFarShrub,
 	TextureRecordType_Max,
 };
 

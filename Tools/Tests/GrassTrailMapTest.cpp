@@ -356,6 +356,58 @@ static void ShrubSweptAndReset() {
 	CHECK(M.Decode(Layer_Shrub, 4, 4).Peak == 0.0f);
 }
 
+static void FarMapHasNoGround() {
+	Map M(kFarCellSize, false); Begin(M);
+	M.Stamp({32, 32, RT, RG, RS});
+	CHECK(M.Data(Layer_Ground) == NULL);
+	CHECK(M.Decode(Layer_Ground, 32, 32).Peak == 0.0f);
+	CHECK(M.CurrentWeight(Layer_Ground, 32, 32) == 0.0f);
+	WorldBounds B;
+	CHECK(!M.LiveBounds(Layer_Ground, B));
+	CHECK(!M.LiveIn(Layer_Ground, {0, 0, 64, 64}));
+	std::vector<Rect> Rects;
+	M.CollectDirty(Layer_Ground, Rects);
+	CHECK(Rects.empty());
+	CHECK_NEAR(M.Decode(Layer_Tall, 32, 32).Peak, 1.0, 1e-3);
+	CHECK_NEAR(M.Decode(Layer_Shrub, 32, 32).Peak, 1.0, 1e-3);
+}
+
+static void FarMapCoversDrawDistance() {
+	Map M(kFarCellSize, false); Begin(M);
+	CHECK(M.WindowSize() == kSize * kFarCellSize);
+	M.Stamp({12000, -12000, RT, RG, RS});
+	CHECK(M.Decode(Layer_Tall, 12000, -12000).Peak > 0.5f);
+	float Old = M.OriginX();
+	M.BeginFrame(kRecentreCells * kFarCellSize - 100, 0, 10.0, 3.5f, 0.8f);
+	CHECK(M.OriginX() == Old);
+	M.BeginFrame(kRecentreCells * kFarCellSize + 100, 0, 10.0, 3.5f, 0.8f);
+	CHECK(M.OriginX() != Old);
+	CHECK(M.Decode(Layer_Tall, 12000, -12000).Peak > 0.5f);
+}
+
+static void FarStampFallsOnCellCentres() {
+	Map M(kFarCellSize, false); Begin(M);
+	M.Stamp({64, 64, 1.5f * kFarCellSize, 0.0f, 0.0f});
+	for (int I = 0; I < 4; ++I) {
+		float X = 32.0f + (I & 1) * 64.0f, Y = 32.0f + (I >> 1) * 64.0f;
+		CHECK(M.Decode(Layer_Tall, X, Y).Peak > 0.5f);
+	}
+}
+
+static void LiveInSkipsGapsBetweenStamps() {
+	Map M; Begin(M);
+	M.Stamp({-1000, -1000, RT, RG, RS});
+	M.Stamp({1000, 1000, RT, RG, RS});
+	WorldBounds B;
+	CHECK(M.LiveBounds(Layer_Tall, B));
+	CHECK(B.MinX < 0 && B.MaxX > 0 && B.MinY < 0 && B.MaxY > 0);
+	CHECK(!M.LiveIn(Layer_Tall, {-50, -50, 50, 50}));
+	CHECK(M.LiveIn(Layer_Tall, {990, 990, 1010, 1010}));
+	CHECK(M.LiveIn(Layer_Tall, {B.MaxX - 1, 995, B.MaxX + 50, 1005}));
+	CHECK(!M.LiveIn(Layer_Tall, {B.MaxX + 1, 995, B.MaxX + 50, 1005}));
+	CHECK(!M.LiveIn(Layer_Tall, {5000, 5000, 6000, 6000}));
+}
+
 static void StationaryRestampHoldsSteady() {
 	const double FrameRates[] = { 31.0, 60.0, 144.0 };
 	for (double Fps : FrameRates) {
@@ -406,6 +458,10 @@ int main() {
 	NegativeCoordinates();
 	YAxisRecentre();
 	ClearedCellsAreNeutral();
+	FarMapHasNoGround();
+	FarMapCoversDrawDistance();
+	FarStampFallsOnCellCentres();
+	LiveInSkipsGapsBetweenStamps();
 	if (Failures == 0) std::printf("GrassTrailMap: all tests passed\n");
 	else std::printf("GrassTrailMap: %d failure(s)\n", Failures);
 	return Failures;

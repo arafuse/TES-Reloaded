@@ -96,6 +96,12 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 		case TextureRecordType_GrassTrailShrub:
 			Texture = GrassTrail::ShrubTexture();
 			break;
+		case TextureRecordType_GrassTrailFarTall:
+			Texture = GrassTrail::FarTallTexture();
+			break;
+		case TextureRecordType_GrassTrailFarShrub:
+			Texture = GrassTrail::FarShrubTexture();
+			break;
 	}	
 	return true;
 
@@ -234,6 +240,20 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
 						Type = TextureRecordType_GrassTrailShrub;
 						strcpy(Filename, WordGrassTrailShrub);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordGrassTrailFarTall);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_GrassTrailFarTall;
+						strcpy(Filename, WordGrassTrailFarTall);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordGrassTrailFarShrub);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_GrassTrailFarShrub;
+						strcpy(Filename, WordGrassTrailFarShrub);
 					}
 				}
 				if (!Type) {

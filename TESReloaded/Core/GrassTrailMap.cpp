@@ -5,8 +5,8 @@ namespace GrassTrailMap {
 namespace {
 
 const float kPi = 3.14159265358979f;
-const float kStampMargin = 1.5f * kCellSize;
-const float kBilinearPad = 0.5f * kCellSize;
+const float kStampMarginCells = 1.5f;
+const float kBilinearPadCells = 0.5f;
 const uint16_t kNeutral = 32768;
 const int kDirtyChunk = 8;
 const int kChunks = kSize / kDirtyChunk;
@@ -21,10 +21,6 @@ float Smooth01(float T) { return T * T * (3.0f - 2.0f * T); }
 
 float SmoothStep(float A, float B, float X) {
 	return Smooth01(Saturate((X - A) / (B - A)));
-}
-
-int FloorDiv(float World) {
-	return (int)std::floor(World / kCellSize);
 }
 
 int PosMod(int V) {
@@ -64,11 +60,17 @@ float SpringWeight(float Age, float Recovery, float Springiness) {
 	return (1.0f - T) * std::cos(SpringOmega(Springiness) * T);
 }
 
-Map::Map() {
+Map::Map(float CellSize, bool WithGround) : CellSizeValue(CellSize) {
+	for (int L = 0; L < Layer_Count; ++L) Layers[L].Enabled = WithGround || L != Layer_Ground;
 	Reset();
 }
 
+int Map::CellOf(float World) const {
+	return (int)std::floor(World / CellSizeValue);
+}
+
 void Map::ClearLayerAll(Layer& L) {
+	if (!L.Enabled) return;
 	L.Cells.resize((size_t)kSize * kSize * 4);
 	for (int I = 0; I < kSize * kSize; ++I) ClearTexel(&L.Cells[(size_t)I * 4]);
 	L.Live.assign(kSize, 0);
@@ -95,6 +97,7 @@ void Map::MarkDirty(Layer& L, int Row, int Col) {
 void Map::ClearColumns(int CellStart, int Count) {
 	for (int L = 0; L < Layer_Count; ++L) {
 		Layer& Lay = Layers[L];
+		if (!Lay.Enabled) continue;
 		for (int C = 0; C < Count; ++C) {
 			int Col = PosMod(CellStart + C);
 			for (int Row = 0; Row < kSize; ++Row) {
@@ -108,6 +111,7 @@ void Map::ClearColumns(int CellStart, int Count) {
 void Map::ClearRows(int CellStart, int Count) {
 	for (int L = 0; L < Layer_Count; ++L) {
 		Layer& Lay = Layers[L];
+		if (!Lay.Enabled) continue;
 		for (int C = 0; C < Count; ++C) {
 			int Row = PosMod(CellStart + C);
 			for (int Col = 0; Col < kSize; ++Col) ClearTexel(&Lay.Cells[((size_t)Row * kSize + Col) * 4]);
@@ -120,6 +124,7 @@ void Map::ClearRows(int CellStart, int Count) {
 void Map::ClipLiveSpans(int MinCell, int MaxCell) {
 	for (int L = 0; L < Layer_Count; ++L) {
 		Layer& Lay = Layers[L];
+		if (!Lay.Enabled) continue;
 		for (int Row = 0; Row < kSize; ++Row) {
 			if (!Lay.Live[Row]) continue;
 			Lay.LiveMin[Row] = MaxI(Lay.LiveMin[Row], MinCell);
@@ -143,6 +148,7 @@ float Map::Weight(LayerId Id, uint16_t Peak, uint16_t TimeValue) const {
 }
 
 void Map::SweepLayer(Layer& L) {
+	if (!L.Enabled) return;
 	for (int N = 0; N < kSweepRowsPerFrame; ++N) {
 		int Row = (SweepCursor + N) % kSize;
 		if (!L.Live[Row]) continue;
@@ -177,17 +183,18 @@ void Map::BeginFrame(float PlayerX, float PlayerY, double Now, float Recovery, f
 	RecoveryValue = MinF(MaxF(Recovery, kMinRecovery), kMaxRecovery);
 	SpringinessValue = Saturate(Springiness);
 
-	int WantX = FloorDiv(PlayerX) - kSize / 2;
-	int WantY = FloorDiv(PlayerY) - kSize / 2;
+	int WantX = CellOf(PlayerX) - kSize / 2;
+	int WantY = CellOf(PlayerY) - kSize / 2;
 	if (!HasWindow) {
 		OriginCellX = WantX;
 		OriginCellY = WantY;
 		HasWindow = true;
 	} else {
-		float CentreX = (OriginCellX + kSize / 2) * kCellSize;
-		float CentreY = (OriginCellY + kSize / 2) * kCellSize;
-		int ShiftX = std::fabs(PlayerX - CentreX) > kRecentreDistance ? WantX - OriginCellX : 0;
-		int ShiftY = std::fabs(PlayerY - CentreY) > kRecentreDistance ? WantY - OriginCellY : 0;
+		float CentreX = (OriginCellX + kSize / 2) * CellSizeValue;
+		float CentreY = (OriginCellY + kSize / 2) * CellSizeValue;
+		float RecentreDistance = kRecentreCells * CellSizeValue;
+		int ShiftX = std::fabs(PlayerX - CentreX) > RecentreDistance ? WantX - OriginCellX : 0;
+		int ShiftY = std::fabs(PlayerY - CentreY) > RecentreDistance ? WantY - OriginCellY : 0;
 		if (ShiftX >= kSize || ShiftX <= -kSize || ShiftY >= kSize || ShiftY <= -kSize) {
 			for (int L = 0; L < Layer_Count; ++L) ClearLayerAll(Layers[L]);
 			if (ShiftX != 0) OriginCellX = WantX;
@@ -217,18 +224,18 @@ bool Map::InWindow(int CellX, int CellY) const {
 }
 
 void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
-	if (Radius <= 0.0f) return;
 	Layer& L = Layers[Id];
-	float Reach = Radius + kStampMargin;
-	int X0 = MaxI(FloorDiv(S.X - Reach), OriginCellX);
-	int X1 = MinI(FloorDiv(S.X + Reach), OriginCellX + kSize - 1);
-	int Y0 = MaxI(FloorDiv(S.Y - Reach), OriginCellY);
-	int Y1 = MinI(FloorDiv(S.Y + Reach), OriginCellY + kSize - 1);
+	if (Radius <= 0.0f || !L.Enabled) return;
+	float Reach = Radius + kStampMarginCells * CellSizeValue;
+	int X0 = MaxI(CellOf(S.X - Reach), OriginCellX);
+	int X1 = MinI(CellOf(S.X + Reach), OriginCellX + kSize - 1);
+	int Y0 = MaxI(CellOf(S.Y - Reach), OriginCellY);
+	int Y1 = MinI(CellOf(S.Y + Reach), OriginCellY + kSize - 1);
 	for (int CY = Y0; CY <= Y1; ++CY) {
 		int Row = PosMod(CY);
 		for (int CX = X0; CX <= X1; ++CX) {
-			float DX = (CX + 0.5f) * kCellSize - S.X;
-			float DY = (CY + 0.5f) * kCellSize - S.Y;
+			float DX = (CX + 0.5f) * CellSizeValue - S.X;
+			float DY = (CY + 0.5f) * CellSizeValue - S.Y;
 			float D = std::sqrt(DX * DX + DY * DY);
 			if (D > Reach) continue;
 
@@ -288,6 +295,7 @@ void Map::Stamp(const Source& S) {
 
 void Map::CollectDirty(LayerId Id, std::vector<Rect>& Out) {
 	Layer& L = Layers[Id];
+	if (!L.Enabled) return;
 	int Start = -1;
 	uint64_t Band = 0;
 	for (int Row = 0; Row <= kSize; ++Row) {
@@ -312,11 +320,12 @@ void Map::CollectDirty(LayerId Id, std::vector<Rect>& Out) {
 }
 
 const uint16_t* Map::Data(LayerId Id) const {
-	return Layers[Id].Cells.data();
+	return Layers[Id].Enabled ? Layers[Id].Cells.data() : NULL;
 }
 
 bool Map::LiveBounds(LayerId Id, WorldBounds& Out) const {
 	const Layer& L = Layers[Id];
+	if (!L.Enabled) return false;
 	bool Any = false;
 	int MinX = 0, MaxX = 0, MinY = 0, MaxY = 0;
 	for (int Row = 0; Row < kSize; ++Row) {
@@ -334,25 +343,48 @@ bool Map::LiveBounds(LayerId Id, WorldBounds& Out) const {
 		}
 	}
 	if (!Any) return false;
-	float WinMinX = OriginCellX * kCellSize, WinMinY = OriginCellY * kCellSize;
-	Out.MinX = MaxF(MinX * kCellSize - kBilinearPad, WinMinX);
-	Out.MinY = MaxF(MinY * kCellSize - kBilinearPad, WinMinY);
-	Out.MaxX = MinF((MaxX + 1) * kCellSize + kBilinearPad, WinMinX + kSize * kCellSize);
-	Out.MaxY = MinF((MaxY + 1) * kCellSize + kBilinearPad, WinMinY + kSize * kCellSize);
+	float Pad = kBilinearPadCells * CellSizeValue;
+	float WinMinX = OriginCellX * CellSizeValue, WinMinY = OriginCellY * CellSizeValue;
+	Out.MinX = MaxF(MinX * CellSizeValue - Pad, WinMinX);
+	Out.MinY = MaxF(MinY * CellSizeValue - Pad, WinMinY);
+	Out.MaxX = MinF((MaxX + 1) * CellSizeValue + Pad, WinMinX + WindowSize());
+	Out.MaxY = MinF((MaxY + 1) * CellSizeValue + Pad, WinMinY + WindowSize());
 	return true;
 }
 
-float Map::OriginX() const { return OriginCellX * kCellSize; }
-float Map::OriginY() const { return OriginCellY * kCellSize; }
+bool Map::LiveIn(LayerId Id, const WorldBounds& Box) const {
+	const Layer& L = Layers[Id];
+	if (!L.Enabled || !HasWindow) return false;
+	float Pad = kBilinearPadCells * CellSizeValue;
+	int X0 = MaxI(CellOf(Box.MinX - Pad), OriginCellX);
+	int X1 = MinI(CellOf(Box.MaxX + Pad), OriginCellX + kSize - 1);
+	int Y0 = MaxI(CellOf(Box.MinY - Pad), OriginCellY);
+	int Y1 = MinI(CellOf(Box.MaxY + Pad), OriginCellY + kSize - 1);
+	for (int CY = Y0; CY <= Y1 && X0 <= X1; ++CY) {
+		int Row = PosMod(CY);
+		if (L.Live[Row] && L.LiveMin[Row] <= X1 && L.LiveMax[Row] >= X0) return true;
+	}
+	return false;
+}
+
+float Map::CellSize() const { return CellSizeValue; }
+float Map::WindowSize() const { return kSize * CellSizeValue; }
+float Map::OriginX() const { return OriginCellX * CellSizeValue; }
+float Map::OriginY() const { return OriginCellY * CellSizeValue; }
 float Map::NowN() const { return NowNValue; }
 float Map::Recovery() const { return RecoveryValue; }
 float Map::Springiness() const { return SpringinessValue; }
 
+const uint16_t* Map::TexelAt(LayerId Id, float WorldX, float WorldY) const {
+	int CX = CellOf(WorldX), CY = CellOf(WorldY);
+	if (!Layers[Id].Enabled || !InWindow(CX, CY)) return NULL;
+	return &Layers[Id].Cells[((size_t)PosMod(CY) * kSize + PosMod(CX)) * 4];
+}
+
 CellValue Map::Decode(LayerId Id, float WorldX, float WorldY) const {
-	int CX = FloorDiv(WorldX), CY = FloorDiv(WorldY);
 	CellValue V = {0.0f, 0.0f, 0.0f, 0.0f};
-	if (!InWindow(CX, CY)) return V;
-	const uint16_t* Texel = &Layers[Id].Cells[((size_t)PosMod(CY) * kSize + PosMod(CX)) * 4];
+	const uint16_t* Texel = TexelAt(Id, WorldX, WorldY);
+	if (!Texel) return V;
 	V.VecX = DecodeSigned(Texel[0]);
 	V.VecY = DecodeSigned(Texel[1]);
 	V.Peak = Texel[2] / 65535.0f;
@@ -361,9 +393,8 @@ CellValue Map::Decode(LayerId Id, float WorldX, float WorldY) const {
 }
 
 float Map::CurrentWeight(LayerId Id, float WorldX, float WorldY) const {
-	int CX = FloorDiv(WorldX), CY = FloorDiv(WorldY);
-	if (!InWindow(CX, CY)) return 0.0f;
-	const uint16_t* Texel = &Layers[Id].Cells[((size_t)PosMod(CY) * kSize + PosMod(CX)) * 4];
+	const uint16_t* Texel = TexelAt(Id, WorldX, WorldY);
+	if (!Texel) return 0.0f;
 	return Weight(Id, Texel[2], Texel[3]);
 }
 
