@@ -64,16 +64,18 @@ struct VS_OUTPUT {
     float4 Color : COLOR0;
     float4 Fog : COLOR1;
     float4 Position : POSITION;
-    float2 BaseUV : TEXCOORD0;
-    float3 Light0Dir : TEXCOORD1;
-    float3 Light1Dir : TEXCOORD2;
+    float4 BaseUV : TEXCOORD0;
+    float4 Light0Dir : TEXCOORD1;
+    float4 Light1Dir : TEXCOORD2;
     float4 Att1UV : TEXCOORD4;
-    float3 CameraDir : TEXCOORD5;
+    float4 CameraDir : TEXCOORD5;
 	float4 ShadowUV0 : TEXCOORD6;
     //float4 ShadowUV1 : TEXCOORD7;
     float4 InvPos : TEXCOORD8;
     float4 ShadowUV2 : TEXCOORD9;
 };
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -164,6 +166,11 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.ShadowUV0 = mul(mdl45, TESR_ShadowCameraToLightTransform[0]);
     OUT.ShadowUV2 = mul(mdl45, TESR_ShadowCameraToLightTransformSkin);
     OUT.InvPos = mul(mdl45, TESR_InvViewProjectionTransform);
+    float4 actorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(q44.xyz, 0)), TESR_InvViewProjectionTransform).xyz, mdl45.w);
+    OUT.Light0Dir.w = actorNormal.x;
+    OUT.Light1Dir.w = actorNormal.y;
+    OUT.CameraDir.w = actorNormal.z;
+    OUT.BaseUV.zw = float2(actorNormal.w, 0.0f);
     return OUT;
 };
 

@@ -44,11 +44,11 @@ sampler2D TESR_ShadowMapBufferSkin : register(s10) = sampler_state { ADDRESSU = 
 // Structures:
 
 struct VS_OUTPUT {
-    float2 BaseUV : TEXCOORD0;
-    float3 Light0Dir : TEXCOORD1_centroid;
-    float3 Light1Dir : TEXCOORD2_centroid;
+    float4 BaseUV : TEXCOORD0;
+    float4 Light0Dir : TEXCOORD1_centroid;
+    float4 Light1Dir : TEXCOORD2_centroid;
     float4 Att1UV : TEXCOORD4;
-    float3 CameraDir : TEXCOORD5_centroid;
+    float4 CameraDir : TEXCOORD5_centroid;
 	float4 ShadowUV0 : TEXCOORD6;
     float4 ShadowUV1 : TEXCOORD7;
     float4 InvPos : TEXCOORD8;
@@ -59,7 +59,10 @@ struct VS_OUTPUT {
 
 struct PS_OUTPUT {
     float4 Color : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -120,6 +123,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.Color.a = r0.w * AmbientColor.a;
     OUT.Color.rgb = q14;
 
+    OUT.ActorNormal = ActorNormalOutput(float4(IN.Light0Dir.w, IN.Light1Dir.w, IN.CameraDir.w, IN.BaseUV.z));
     return OUT;
 };
 
