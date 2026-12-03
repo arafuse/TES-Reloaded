@@ -24,7 +24,6 @@ float4x4 TESR_ProjectionTransform;
 float4 TESR_ShadowPointData;      // x = shadow strength scale, z = 1 / cube map size, w = depth bias
 float4 TESR_ShadowLightLuminance; // one component per slot (x=0..w=3): luma(Diff) * Dimmer * fade
 float4 TESR_ReciprocalResolution;
-float4 TESR_ShadowPointActorData; // x = cube texels an actor receiver moves along its smooth normal
 
 #include "SceneLightTotal.hlsl"
 #include "../ExtraShaders/Includes/ActorNormal.hlsl"
@@ -175,20 +174,9 @@ float3 GetNormal(float2 UVCoord)
 	return (dot(N, ray) > 0.0f) ? -N : N;
 }
 
-// The light-to-receiver vector the cube compare uses: `dir` moved out along N by `offsetTexels` cube
-// texels at the receiver's distance, growing with the tilt from the light, so a smooth surface's own
-// polygon bumps stop shadowing it near the terminator. offsetTexels = 0 returns `dir` unchanged.
-float3 ShadowLookupDir(float3 dir, float len, float3 N, float offsetTexels)
-{
-	float ndl = dot(N, -dir / len);
-	float sinT = sqrt(saturate(1.0f - ndl * ndl));
-	return dir + N * (offsetTexels * 2.0f * len * texelSize * sinT);
-}
-
 // One slot's light at the pixel: x = light its shadow removes (faded), y = light it adds unshadowed.
 // Brightness only -- the shadow darkens all three channels equally and never tints them.
-// offsetTexels: ShadowLookupDir's receiver offset (actor pixels only).
-float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum, float3 pixelPos, float3 N, float offsetTexels)
+float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum, float3 pixelPos, float3 N)
 {
 	float radius = lightPos.w;
 	if (radius == 0.0f) return 0.0f;
@@ -206,27 +194,25 @@ float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum,
 	if (geometry <= 0.0f) return 0.0f;
 
 	// Negate Z to match GetCubeFaceAtUp's swapped Z faces; change both together.
-	float3 shifted = ShadowLookupDir(dir, len, N, offsetTexels);
-	float3 lookup = float3(shifted.x, shifted.y, -shifted.z);
+	float3 lookup = float3(dir.x, dir.y, -dir.z);
 
 #if POINT_SHADOW_DEBUG == 2
 	float lit = 0.0f;
 #else
-	float lit = CubeLitFraction(cubeMap, lookup, length(shifted) / radius);
+	float lit = CubeLitFraction(cubeMap, lookup, dist);
 #endif
 	return geometry * float2(lum * (1.0f - lit), fullLum);
 }
 
 #if POINT_SHADOW_DEBUG == 1
 // Raw PCF lit fraction of one slot, 1 where its shadow does not apply.
-float SlotLitDebug(samplerCUBE cubeMap, float4 lightPos, float3 pixelPos, float3 N, float offsetTexels)
+float SlotLitDebug(samplerCUBE cubeMap, float4 lightPos, float3 pixelPos, float3 N)
 {
 	float3 dir = pixelPos - lightPos.xyz;
 	float len = length(dir);
 	if (lightPos.w == 0.0f || len >= lightPos.w || len < 0.001f) return 1.0f;
 	if (PointGeometry(-dir, lightPos.w, N) <= 0.0f) return 1.0f;
-	float3 shifted = ShadowLookupDir(dir, len, N, offsetTexels);
-	return CubeLitFraction(cubeMap, float3(shifted.x, shifted.y, -shifted.z), length(shifted) / lightPos.w);
+	return CubeLitFraction(cubeMap, float3(dir.x, dir.y, -dir.z), len / lightPos.w);
 }
 #endif
 
@@ -251,24 +237,23 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	float3 actorN;
 	bool actor = DecodeActorNormal(pom, geometricDepth, actorN);
 	float3 N = actor ? actorN : GetNormal(IN.UVCoord);
-	float offsetTexels = actor ? TESR_ShadowPointActorData.x : 0.0f;
 
 #if POINT_SHADOW_DEBUG == 3
 	return actor ? float4(N * 0.5f + 0.5f, 1.0f) : float4(0.0f, 0.0f, 0.0f, 1.0f);
 #endif
 
 #if POINT_SHADOW_DEBUG == 1
-	float debugLit = min(min(SlotLitDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos, N, offsetTexels),
-	                         SlotLitDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos, N, offsetTexels)),
-	                     min(SlotLitDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N, offsetTexels),
-	                         SlotLitDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos, N, offsetTexels)));
+	float debugLit = min(min(SlotLitDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos, N),
+	                         SlotLitDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos, N)),
+	                     min(SlotLitDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N),
+	                         SlotLitDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos, N)));
 	return float4(1.0f, debugLit, debugLit, 1.0f);
 #endif
 
-	float2 slots = SlotLight(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, TESR_ShadowLightLuminance.x, TESR_ShadowSlotLuminance.x, pixelPos, N, offsetTexels);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, TESR_ShadowLightLuminance.y, TESR_ShadowSlotLuminance.y, pixelPos, N, offsetTexels);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, TESR_ShadowLightLuminance.z, TESR_ShadowSlotLuminance.z, pixelPos, N, offsetTexels);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, TESR_ShadowLightLuminance.w, TESR_ShadowSlotLuminance.w, pixelPos, N, offsetTexels);
+	float2 slots = SlotLight(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, TESR_ShadowLightLuminance.x, TESR_ShadowSlotLuminance.x, pixelPos, N);
+	slots += SlotLight(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, TESR_ShadowLightLuminance.y, TESR_ShadowSlotLuminance.y, pixelPos, N);
+	slots += SlotLight(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, TESR_ShadowLightLuminance.z, TESR_ShadowSlotLuminance.z, pixelPos, N);
+	slots += SlotLight(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, TESR_ShadowLightLuminance.w, TESR_ShadowSlotLuminance.w, pixelPos, N);
 
 	float total = BaseLightAt(N) + slots.y + FillLightAt(pixelPos, N);
 

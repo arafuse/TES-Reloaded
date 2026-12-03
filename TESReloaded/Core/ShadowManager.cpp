@@ -2631,7 +2631,6 @@ void ShadowManager::RenderPointShadows() {
 	PointData->y = 1.0f;
 	PointData->z = 1.0f / (float)TheSettingManager->SettingsShadows.Point.ShadowCubeMapSize;
 	PointData->w = TheSettingManager->SettingsShadows.Point.Bias;
-	TheShaderManager->ShaderConst.ShadowPoint.ActorData = D3DXVECTOR4(TheSettingManager->SettingsShadows.Point.ActorNormalOffset, 0.0f, 0.0f, 0.0f);
 
 	if (!PointSlotsActive) return;
 

@@ -144,7 +144,6 @@ struct ShaderConstants {
 									// z = 1 / cube map size, w = depth bias (
 									// y is a neutral 1.0, kept only so a stale compiled ShadowsPoint.fx
 									// reading it as a darkness preshader degrades to "no point shadows")
-		D3DXVECTOR4		ActorData;	// sample phase: x = [Point] ActorNormalOffset (cube texels along an actor's smooth normal)
 		// The sun and point applies darken a pixel by the fraction of its light a shadow removes, so they
 		// need the light that stays. These describe everything that lights the scene, as luma, the way
 		// the engine sums it (SceneLightTotal.hlsl).

@@ -473,8 +473,6 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BakeData;
 	else if (!strcmp(Name, "TESR_ShadowPointData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
-	else if (!strcmp(Name, "TESR_ShadowPointActorData"))
-		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ActorData;
 	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
