@@ -4,7 +4,9 @@
 row_major float4x4 SkinModelViewProj : register(c1);
 float3 LightDirection[3] : register(c13);
 float4 LightPosition[3] : register(c16);
+row_major float4x4 TESR_InvViewProjectionTransform : register(c96);
 #include "Includes/Skinning.hlsl"
+#include "Includes/ActorNormal.hlsl"
 
 struct VS_INPUT {
 	float4 Position : POSITION;
@@ -24,6 +26,7 @@ struct VS_OUTPUT {
 	float3 Light2Dir : TEXCOORD3;
 	float4 Att1UV : TEXCOORD4;
 	float4 Att2UV : TEXCOORD5;
+	float4 ActorNormal : TEXCOORD6;
 };
 
 VS_OUTPUT main(VS_INPUT IN) {
@@ -42,5 +45,6 @@ VS_OUTPUT main(VS_INPUT IN) {
 	OUT.Light2Dir = mul(TBN, normalize(Light2));
 	OUT.Att1UV = float4(((Light1 / LightPosition[1].w) * 0.5f) + 0.5f, 0.5f);
 	OUT.Att2UV = float4(((Light2 / LightPosition[2].w) * 0.5f) + 0.5f, 0.5f);
+	OUT.ActorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(TBN[2], 0.0f)), TESR_InvViewProjectionTransform).xyz, OUT.Position.w);
 	return OUT;
 }

@@ -49,9 +49,12 @@ struct VS_OUTPUT {
     float3 Light2Dir : TEXCOORD3;
     float4 Att1UV : TEXCOORD4;
     float4 Att2UV : TEXCOORD5;
+    float4 ActorNormal : TEXCOORD6;
     float3 CameraDir : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
 };
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -77,6 +80,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.Att2UV.xyz = compress(lit3.xyz / LightPosition[2].w);	// [-1,+1] to [0,1]
     OUT.CameraDir.xyz = normalize(mul(TanSpaceProj, normalize(EyePosition.xyz - IN.Position.xyz)));
     OUT.texcoord_8 = mul(OUT.Position, TESR_InvViewProjectionTransform);
+    OUT.ActorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.normal.xyz, 0)), TESR_InvViewProjectionTransform).xyz, OUT.Position.w);
 
     return OUT;
 };
