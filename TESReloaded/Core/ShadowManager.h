@@ -88,6 +88,9 @@ public:
 	bool					IsPointShadowActorDraw(NiAVObject* Geometry);
 	void					ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Checksums);
 	void					ClassifyRefForPointSlot(RefLightInfo& Info, int Slot, UInt64* Checksums);
+	/// Whether [Point] ActorsEveryFrame forces this occupied slot's cube to rebake this frame: true while
+	/// an actor is in its reach. Valid after BuildPointGeoLists.
+	bool					PointSlotActorsEveryFrame(int Slot);
 	bool					PointSlotNeedsRebake(int Slot, UInt64 Checksum);
 	void					BakePointCube(int Slot);
 	void					RenderShadowMaps();

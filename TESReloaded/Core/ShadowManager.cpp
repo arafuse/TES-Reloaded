@@ -2499,12 +2499,19 @@ bool ShadowManager::CullCubeCastersToView(const D3DXVECTOR3& LightPos, float Far
 	return Culled;
 }
 
+// [Point] ActorsEveryFrame: the pose checksum only sees whole-unit moves of an actor's bound and
+// misses limbs animating in place, so a cube with an actor in reach is redrawn every frame instead.
+bool ShadowManager::PointSlotActorsEveryFrame(int Slot) {
+	return TheSettingManager->SettingsShadows.Point.ActorsEveryFrame && !CubeMapActorMap[Slot].empty();
+}
+
 // A slot's cached cube is reused unless something it depends on changed.
 bool ShadowManager::PointSlotNeedsRebake(int Slot, UInt64 Checksum) {
 	PointLightSlot& Slot_ = PointSlots[Slot];
 	if (!Slot_.Valid) return true;          // never baked, or reassigned to a different light
 	if (Slot_.ViewCulled) return true;      // baked for last frame's view only
 	if (!EnableStaticMaps) return true;     // post-cell-change warmup: havok still settling
+	if (PointSlotActorsEveryFrame(Slot)) return true;
 	NiPoint3 Origin = PointShadowOrigin(Slot_.Light);
 	D3DXVECTOR3 Pos(Origin.x, Origin.y, Origin.z);
 	// Covers carried torches too: a moving light is simply a moved light.
@@ -2537,8 +2544,9 @@ void ShadowManager::BakePointCube(int Slot) {
 	CubeMapGeoList.clear();
 	for (NiNode* RefNode : CubeMapRefMap[Slot]) CollectCubeMapGeometry(RefNode, CubeMapGeoList);
 	for (NiNode* RefNode : CubeMapActorMap[Slot]) CollectCubeMapGeometry(RefNode, CubeMapGeoList);
-	// A carried light rebakes every frame anyway, so its cube can be cut to this frame's view.
-	PointSlots[Slot].ViewCulled = TheSettingManager->SettingsShadows.Point.ViewCull && PointSlots[Slot].Light->CanCarry
+	// Carried lights and actor cubes rebake every frame anyway, so their cubes can be cut to this frame's view.
+	PointSlots[Slot].ViewCulled = TheSettingManager->SettingsShadows.Point.ViewCull
+		&& (PointSlots[Slot].Light->CanCarry || PointSlotActorsEveryFrame(Slot))
 		&& CullCubeCastersToView(D3DXVECTOR3(LightPos->x, LightPos->y, LightPos->z), LightPos->w);
 	CubeMapGeoWorld.resize(CubeMapGeoList.size());
 	for (size_t g = 0; g < CubeMapGeoList.size(); g++)
