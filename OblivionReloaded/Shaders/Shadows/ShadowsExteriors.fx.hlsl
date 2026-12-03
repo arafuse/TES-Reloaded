@@ -100,7 +100,8 @@ float readDepth(in float2 coord : TEXCOORD0)
 float reliefDepth(in float2 coord, in float depth)
 {
 	float2 pom = tex2D(TESR_POMDepthBuffer, coord).xy;
-	return (abs(pom.x - depth) < depth * 0.001f) ? pom.y : depth;
+	// y < 0 is an actor normal for the point pass (ActorNormal.hlsl), not a relief depth.
+	return (pom.y > 0.0f && abs(pom.x - depth) < depth * 0.001f) ? pom.y : depth;
 }
 
 // toWorld is affine in the UV, so the view ray one texel over is this pixel's ray plus a constant
