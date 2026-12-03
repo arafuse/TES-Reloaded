@@ -28,8 +28,9 @@ therefore an exact ratio and albedo cancels. Brightness only: luma throughout, s
 - the 8 nearest scene lights that hold no slot (`TESR_ShadowFillLights0/1` rows: camera-relative xyz,
   w = radius). Slot lights are excluded by `PointLightSlot::ShadedLight`, an identity token that survives
   eviction (eviction leaves RetiringLight NULL on purpose). With point shadows off, every light is a fill.
-- N is the depth-reconstructed geometric normal, so shadow depth can facet slightly on low-poly curved
-  meshes; point-pass pixels facing away from a light skip its cube PCF
+- N is the depth-reconstructed geometric normal (flat per triangle), except on actor pixels whose base
+  pass wrote its smooth normal ([[actor-normal-side-channel]]); without that, the weighting facets on
+  curved meshes. Point-pass pixels facing away from a light skip its cube PCF
 
 **Ambient source:** with `Develop.ProfileFrame` on, each cell logs `[ShadowProfile] point base light:`.
 Logged values across day, night and interiors: day ambient luma ~0.34, directional ~0.5-0.83; night
