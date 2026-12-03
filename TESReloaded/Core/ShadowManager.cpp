@@ -2336,6 +2336,24 @@ void ShadowManager::BuildPointGeoLists(UInt64* Checksums) {
 	}
 }
 
+// Retiring slots are not classified, so actors under only a fading shadow fall back to the depth-rebuilt
+// normal for that fade.
+void ShadowManager::RebuildPointActorRoots() {
+	PointActorRoots.clear();
+	for (int s = 0; s < PointLightMax; s++)
+		for (NiNode* Root : CubeMapActorMap[s]) PointActorRoots.insert(Root);
+	if (NiNode* Node = Player->GetNode()) PointActorRoots.insert(Node);
+	if (Player->firstPersonNiNode) PointActorRoots.insert(Player->firstPersonNiNode);
+}
+
+bool ShadowManager::IsPointShadowActorDraw(NiAVObject* Geometry) {
+	if (PointActorRoots.empty()) return false;
+	NiAVObject* Object = Geometry;
+	for (int Hop = 0; Object && Hop < 32; Hop++, Object = Object->m_parent)
+		if (PointActorRoots.count(Object)) return true;
+	return false;
+}
+
 void ShadowManager::SetupCubeMapRenderState() {
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
@@ -2561,6 +2579,7 @@ void ShadowManager::BakePointCube(int Slot) {
 void ShadowManager::RenderPointShadows() {
 	PointSlotsActive = 0;
 	PointSlotsShaded = 0;
+	PointActorRoots.clear();
 	if (!PointShadowsNeeded()) {
 		// Publish zeroed slots so nothing keeps shadowing after disabling. Kill
 		// fades outright: with no apply running, a retiring slot would never free.
@@ -2612,6 +2631,7 @@ void ShadowManager::RenderPointShadows() {
 	PointData->y = 1.0f;
 	PointData->z = 1.0f / (float)TheSettingManager->SettingsShadows.Point.ShadowCubeMapSize;
 	PointData->w = TheSettingManager->SettingsShadows.Point.Bias;
+	TheShaderManager->ShaderConst.ShadowPoint.ActorData = D3DXVECTOR4(TheSettingManager->SettingsShadows.Point.ActorNormalOffset, 0.0f, 0.0f, 0.0f);
 
 	if (!PointSlotsActive) return;
 
@@ -2621,6 +2641,7 @@ void ShadowManager::RenderPointShadows() {
 	{
 		ScopeTimer profileClassify(Phase_PointClassify);
 		BuildPointGeoLists(Checksums);
+		RebuildPointActorRoots();
 	}
 
 	{

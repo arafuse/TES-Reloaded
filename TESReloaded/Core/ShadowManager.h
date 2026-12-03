@@ -4,6 +4,7 @@
 #include <vector>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 class ShadowManager { // Never disposed
 public:
@@ -80,6 +81,11 @@ public:
 	/// Publishes the ambient, directional and unslotted scene light the point-shadow apply divides by.
 	void					PublishPointBaseLight();
 	void					BuildPointGeoLists(UInt64* Checksums);
+	/// Refills PointActorRoots from this frame's per-slot actor casters plus the player.
+	void					RebuildPointActorRoots();
+	/// Whether a draw's geometry belongs to an actor that a point shadow can reach this frame: walks
+	/// up its parents to a PointActorRoots entry. Main thread, per draw.
+	bool					IsPointShadowActorDraw(NiAVObject* Geometry);
 	void					ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Checksums);
 	void					ClassifyRefForPointSlot(RefLightInfo& Info, int Slot, UInt64* Checksums);
 	bool					PointSlotNeedsRebake(int Slot, UInt64 Checksum);
@@ -375,6 +381,9 @@ public:
 	// instead of allocating fresh std::map<int, std::vector> containers every frame.
 	std::vector<NiNode*>	CubeMapRefMap[PointLightMax];
 	std::vector<NiNode*>	CubeMapActorMap[PointLightMax];
+	// Root nodes of the actors whose base passes write their smooth normal for the point-shadow apply,
+	// rebuilt every frame. Compared as pointers only, never dereferenced.
+	std::unordered_set<NiAVObject*> PointActorRoots;
 	// Scene point lights gathered each frame for the cube-map passes; pooled (cleared + refilled
 	// by CollectSceneLights) instead of allocating a fresh vector per frame.
 	std::vector<std::pair<int, NiPointLight*>> SceneLights;

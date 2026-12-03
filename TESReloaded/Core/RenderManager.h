@@ -47,6 +47,9 @@ public:
 	bool					isPOMShadowBlender;
 	/// A base-pass actor pixel shader that applies the wet-actors look from TESR_GEOM_Wetness.
 	bool					isWetActor;
+	/// One of our depth-writing actor base-pass pixel shaders, which output the actor's smooth normal
+	/// for the point-shadow apply on COLOR1 (ActorNormal.hlsl).
+	bool					isActorNormalWriter;
 };
 
 class RenderManager: public NiDX9Renderer {

@@ -473,6 +473,8 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BakeData;
 	else if (!strcmp(Name, "TESR_ShadowPointData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
+	else if (!strcmp(Name, "TESR_ShadowPointActorData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ActorData;
 	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
@@ -1299,8 +1301,9 @@ ShaderManager::ShaderManager() {
 	TAATexture->GetSurfaceLevel(0, &TAASurface);
 	PingTexture->GetSurfaceLevel(0, &PingSurface);
 	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM
-	// shadows are just flat.
-	bool UsePOMDepth = TheSettingManager->SettingsMain.Shaders.POM || TheSettingManager->SettingsMain.Shaders.Terrain;
+	// shadows are just flat. Point shadows also read actor normals from it.
+	bool UsePOMDepth = TheSettingManager->SettingsMain.Shaders.POM || TheSettingManager->SettingsMain.Shaders.Terrain ||
+		TheSettingManager->SettingsShadows.Point.Enabled;
 	if (UsePOMDepth &&
 		SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
 		POMDepthTexture->GetSurfaceLevel(0, &POMDepthSurface);
