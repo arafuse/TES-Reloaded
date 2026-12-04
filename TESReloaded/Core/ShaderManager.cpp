@@ -4102,8 +4102,7 @@ void ShaderManager::FlattenShellDepth() {
 // refracts the far pass's PRE-water frame everywhere else rather than its already-shaded water. A
 // blind blit of the live target instead leaves a strip of doubly-extinguished water along the
 // boundary. Called at the shell's first near-water draw - the last moment its depth-stencil holds all
-// of its geometry and none of its water, which is also what the pre-water clamp needs. See the
-// near-shell design doc, "A fresh TESR_RenderedBuffer capture" and "A fifth defect".
+// of its geometry and none of its water, which is also what the pre-water clamp needs.
 //
 // Returns true when ShellMaskTexture holds this instant's coverage resolve, which the clamp then
 // reuses. False means the caller must fall back to the blind blit and let the clamp resolve itself.

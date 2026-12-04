@@ -1,6 +1,6 @@
 // Near-shell masked colour copy - pixel stage. Rewrites TESR_RenderedBuffer over the shell's coverage
 // only, so shell water refracts the far pass's PRE-water frame everywhere else instead of its
-// already-shaded water. See the near-shell design doc, "A fresh TESR_RenderedBuffer capture".
+// already-shaded water.
 //
 // ShellDepthMap is the shell's coverage mask, the same one ShellFlatten.pso uses: the shell starts
 // from a clear to ShellClearDepth, so anything strictly below the threshold is a pixel it wrote at.

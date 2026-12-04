@@ -67,7 +67,6 @@ public:
 	// Pass 1 renders frustum [M, F] with the depth range untouched; depth is resolved; the depth
 	// buffer is cleared; pass 2 renders frustum [n, M], also untouched, compositing over pass 1.
 	// That is correct because anything inside M is geometrically in front of everything beyond it.
-	// See docs/superpowers/specs/2026-08-08-near-shell-depth-clear-design.md
 	//
 	// ALL state here is static ON PURPOSE. TheRenderManager is the engine's own NiDX9Renderer
 	// reinterpret-cast to RenderManager (Framework/Game.cpp:37), and sizeof(NiDX9Renderer) is 0xB00
