@@ -112,6 +112,8 @@ struct ShaderConstants {
 		D3DXVECTOR4		CollisionParams;
 		/// Trail map window (VS c249, PS c33): (originX, originY, 4096, 1/4096) in world units.
 		D3DXVECTOR4		TrailWindow;
+		/// Far trail map window (grass VS c251, tree VS c246): (originX, originY, size, 1/size) in world units.
+		D3DXVECTOR4		TrailFarWindow;
 		/// Trail map clock (VS c250, PS c34): (nowN, period, 1/recovery, omega).
 		D3DXVECTOR4		TrailTime;
 		/// Groundcover press (grass PS c32): x unused, y per-draw strength (0 = not pressed), z darkening, w drawn model's height.
@@ -493,6 +495,7 @@ public:
 	void					RenderEffectsPostHdr(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
 	void					RenderShadowsMidScene(); // sun + point shadow apply, run mid-scene before the first near-water draw
+	bool					POMDepthNeeded();
 	void					ClearPOMDepth();
 	void					BindPOMDepth(bool Bind);
 	bool					CanBlendPOMDepth();
@@ -585,7 +588,7 @@ public:
 	D3DXVECTOR3				AOTemporalLastCamera;	///< Camera position at the last temporal run
 	IDirect3DTexture9*		PingTexture;   // multi-pass ping-pong scratch (avoids per-pass blits)
 	IDirect3DSurface9*		PingSurface;
-	IDirect3DTexture9*		POMDepthTexture;	///< TESR_POMDepthBuffer: G32R32F (geometric, relief) view depth from PAR and near-land passes; NULL if POM and Terrain are off
+	IDirect3DTexture9*		POMDepthTexture;	///< TESR_POMDepthBuffer: G32R32F (geometric depth, relief depth or actor normal) from PAR, near-land and actor base passes; NULL only if creation failed
 	IDirect3DSurface9*		POMDepthSurface;
 	bool					POMDepthBound;		///< POMDepthSurface is currently render target 1
 	bool					POMDepthBlendable;	///< The device can alpha-blend into POMDepthSurface as render target 1 (near-land layers)

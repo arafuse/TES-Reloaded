@@ -381,6 +381,8 @@ struct SettingsShadowStruct {
 		float				deferredConstBias;
 		float				deferredFarConstBias;
 		float				deferredSkinConstBias;	// actor (skin map) depth bias; falls back to deferredConstBias
+		float				deferredSkinGroundBias;	// flat skin map depth bias for receivers that are not marked actors
+		float				deferredSkinTerminatorWidth;	// N.L band over which marked actors darken along their smooth normal; 0 = off
 		bool				AdaptiveBias;			// 0 = legacy bias math (see Shadows.ini)
 		float				BiasTerminatorWidth;	// smoothstep upper bound on N.L
 		float				BiasMaxSlope;			// clamp on the slope-scaled bias multiplier
@@ -404,7 +406,8 @@ struct SettingsShadowStruct {
 		float				FadeTime;			// seconds a slot takes to fade its shadow in or out (0 = snap)
 		float				FogStrength;		// shadow strength multiplier under full volumetric fog (1 = unchanged, 0 = none)
 		bool				UseInstancing;		// [Point] UseInstancing: draw a cube face's repeated opaque meshes in one call each
-		bool				ViewCull;			// [Point] ViewCull: carried lights skip casters whose shadow cannot reach the view
+		bool				ViewCull;			// [Point] ViewCull: cubes rebaked every frame skip casters whose shadow cannot reach the view
+		bool				ActorsEveryFrame;	// [Point] ActorsEveryFrame: rebake every cube with an actor in reach each frame
 		ExcludedFormsList	ExcludedForms;
 	};
 

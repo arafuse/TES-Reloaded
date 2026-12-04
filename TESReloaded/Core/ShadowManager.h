@@ -4,6 +4,7 @@
 #include <vector>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 class ShadowManager { // Never disposed
 public:
@@ -80,8 +81,17 @@ public:
 	/// Publishes the ambient, directional and unslotted scene light the point-shadow apply divides by.
 	void					PublishPointBaseLight();
 	void					BuildPointGeoLists(UInt64* Checksums);
+	/// Adds this frame's per-slot point-shadow actor casters plus the player to ActorNormalRoots.
+	void					AddPointActorRoots();
+	/// Whether a draw's geometry belongs to an actor whose base pass should write its smooth normal: one a
+	/// point shadow can reach, or one in this frame's sun skin map. Walks up its parents to
+	/// an ActorNormalRoots entry. Main thread, per draw.
+	bool					IsActorNormalDraw(NiAVObject* Geometry);
 	void					ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Checksums);
 	void					ClassifyRefForPointSlot(RefLightInfo& Info, int Slot, UInt64* Checksums);
+	/// Whether [Point] ActorsEveryFrame forces this occupied slot's cube to rebake this frame: true while
+	/// an actor is in its reach. Valid after BuildPointGeoLists.
+	bool					PointSlotActorsEveryFrame(int Slot);
 	bool					PointSlotNeedsRebake(int Slot, UInt64 Checksum);
 	void					BakePointCube(int Slot);
 	void					RenderShadowMaps();
@@ -232,7 +242,7 @@ public:
 
 	// Cached directional regions (MapNear, MapFar). The static depth in each map is baked in
 	// world space around a snapped anchor and reused across frames; only the per-frame sample
-	// matrix (below) follows the camera. See Task 7/8/9.
+	// matrix (below) follows the camera.
 	struct CachedRegion {
 		D3DXMATRIX  BakedViewProj;   // world->light-clip used at last bake; apply samples via this
 		D3DXVECTOR3 AnchorPos;       // snapped world center the map was baked around
@@ -375,6 +385,11 @@ public:
 	// instead of allocating fresh std::map<int, std::vector> containers every frame.
 	std::vector<NiNode*>	CubeMapRefMap[PointLightMax];
 	std::vector<NiNode*>	CubeMapActorMap[PointLightMax];
+	// Root nodes of the actors whose base passes write their smooth normal: every actor in this frame's
+	// sun skin map (MapSkin), for the sun apply's actor mark, plus the point-shadow slots' actor casters
+	// and the player, for the point apply. One set so the per-draw gate does one lookup per hop. Cleared
+	// at the start of RenderShadowMaps; compared as pointers only, never dereferenced.
+	std::unordered_set<NiAVObject*> ActorNormalRoots;
 	// Scene point lights gathered each frame for the cube-map passes; pooled (cleared + refilled
 	// by CollectSceneLights) instead of allocating a fresh vector per frame.
 	std::vector<std::pair<int, NiPointLight*>> SceneLights;

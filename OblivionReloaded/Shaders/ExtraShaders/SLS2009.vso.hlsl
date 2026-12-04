@@ -55,15 +55,17 @@ struct VS_OUTPUT {
     float4 color_0 : COLOR0;
     float4 color_1 : COLOR1;
     float4 position : POSITION;
-    float2 texcoord_0 : TEXCOORD0;
-    float3 texcoord_1 : TEXCOORD1;
-    float3 texcoord_2 : TEXCOORD2;
-    float3 texcoord_3 : TEXCOORD3;
+    float4 texcoord_0 : TEXCOORD0;
+    float4 texcoord_1 : TEXCOORD1;
+    float4 texcoord_2 : TEXCOORD2;
+    float4 texcoord_3 : TEXCOORD3;
     float4 texcoord_4 : TEXCOORD4;
 	float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
 };
+
+#include "Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -98,6 +100,11 @@ VS_OUTPUT main(VS_INPUT IN) {
 	OUT.texcoord_7 = mul(r0, TESR_ShadowCameraToLightTransform[1]);
     OUT.texcoord_8 = mul(r0, TESR_InvViewProjectionTransform);
     OUT.texcoord_3.xyz = normalize(m12.xyz);
+    float4 actorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.LNORMAL.xyz, 0)), TESR_InvViewProjectionTransform).xyz, r0.w);
+    OUT.texcoord_1.w = actorNormal.x;
+    OUT.texcoord_2.w = actorNormal.y;
+    OUT.texcoord_3.w = actorNormal.z;
+    OUT.texcoord_0.zw = float2(actorNormal.w, 0.0f);
 
     return OUT;
 };

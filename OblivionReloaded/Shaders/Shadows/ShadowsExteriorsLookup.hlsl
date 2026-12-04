@@ -70,10 +70,12 @@ float CascadeCoverage(float4 ShadowPos) {
 // then return the shadow term (1 = lit) so it can be min-combined with the static term. Receivers outside
 // the skin coverage return lit (no actor overlay there). Called only on the near-in-bounds path.
 // The skin map is allocated at the near resolution, so the near texel size (TESR_ShadowData.z) is its
-// PCF step too. Its bias is the actor one (deferredSkinConstBias): with the tight near bias, rounded
-// bodies only a few texels across self-shadow along their triangle edges near the shadow line.
+// PCF step too. The caller picks its bias per pixel: the actor one (deferredSkinConstBias) where the
+// receiver is a marked actor, since with the tight near bias rounded bodies only a few texels across
+// self-shadow along their triangle edges, and the flat ground one (deferredSkinGroundBias) elsewhere.
 // Outside TESR_ShadowSkinBounds the kernel would read only the cleared far depth, so it is skipped.
-float GetLightAmountSkin(float4 ShadowPosSkin, float bias) {
+// weight fades the term toward lit: 1 = full, below 1 inside a marked actor's smooth terminator band.
+float GetLightAmountSkin(float4 ShadowPosSkin, float bias, float weight) {
 	float shadow = 1.0f;
 	bool inMap = ToShadowUV(ShadowPosSkin);
 	[branch]
@@ -81,6 +83,7 @@ float GetLightAmountSkin(float4 ShadowPosSkin, float bias) {
 		float lit = LitFraction(TESR_ShadowMapBufferSkin, ShadowPosSkin.xy, TESR_ShadowData.z, ShadowPosSkin.z, bias, 2);
 		shadow = lerp(darkness, 1.0f, lit);
 	}
+	if (weight < 1.0f) shadow = lerp(1.0f, shadow, weight);
 	return shadow;
 }
 
@@ -90,7 +93,7 @@ float GetLightAmountSkin(float4 ShadowPosSkin, float bias) {
 // SAME current-frame ShadowSkin/GetLightAmountSkin term, so it applies to both and is always
 // min-combined below (on the NEAR-IN-BOUNDS PATH ONLY, since the out-of-bounds branch returns
 // before it).
-float GetLightAmount(sampler2D mapNear, sampler2D mapFar, float4 ShadowPos, float4 ShadowPosFar, float4 ShadowPosSkin, float biasNear, float biasFar, float biasSkin) {
+float GetLightAmount(sampler2D mapNear, sampler2D mapFar, float4 ShadowPos, float4 ShadowPosFar, float4 ShadowPosSkin, float biasNear, float biasFar, float biasSkin, float skinWeight) {
 	if (!ToShadowUV(ShadowPos)) return GetLightAmountFar(mapFar, ShadowPosFar, biasFar);
 
 	float lit = LitFraction(mapNear, ShadowPos.xy, TESR_ShadowData.z, ShadowPos.z, biasNear, 2);
@@ -99,7 +102,7 @@ float GetLightAmount(sampler2D mapNear, sampler2D mapFar, float4 ShadowPos, floa
 	// The actor term never goes below darkness, so a fully shadowed receiver cannot change.
 	[branch]
 	if (Shadow > darkness)
-		Shadow = min(Shadow, GetLightAmountSkin(ShadowPosSkin, biasSkin));
+		Shadow = min(Shadow, GetLightAmountSkin(ShadowPosSkin, biasSkin, skinWeight));
 
 	return saturate(Shadow);
 }
@@ -110,10 +113,10 @@ float GetLightAmount(sampler2D mapNear, sampler2D mapFar, float4 ShadowPos, floa
 // per map set without duplicating the cascade logic.
 float StaticTerm(sampler2D mapNear, sampler2D mapFar, float4x4 toNear, float4x4 toFar,
                  float4 posNear, float4 posFar, float4 ShadowPosSkin,
-                 float biasNear, float biasFar, float biasSkin, float facing) {
+                 float biasNear, float biasFar, float biasSkin, float skinWeight, float facing) {
 	float4 ShadowNear = mul(posNear, toNear);
 	float4 ShadowFar  = mul(posFar,  toFar);
-	float mapShadow = GetLightAmount(mapNear, mapFar, ShadowNear, ShadowFar, ShadowPosSkin, biasNear, biasFar, biasSkin);
+	float mapShadow = GetLightAmount(mapNear, mapFar, ShadowNear, ShadowFar, ShadowPosSkin, biasNear, biasFar, biasSkin, skinWeight);
 	float s = lerp(darkness, mapShadow, facing);
 	float coverage = max(CascadeCoverage(ShadowNear), CascadeCoverage(ShadowFar));
 	return lerp(1.0f, s, coverage);

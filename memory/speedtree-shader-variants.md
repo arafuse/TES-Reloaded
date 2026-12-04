@@ -1,6 +1,6 @@
 ---
 name: speedtree-shader-variants
-description: "SpeedTree VS variant map (STB20xx sun vs point-light passes, STFROND, STLEAF) and which we override; tree draws are BATCHED: per-tree hook = branch vtable slot 13, leaf UpdatePipeline 0x7F0BC0 (not SetupShaderPrograms); follow-up passes are ZFUNC EQUAL; BSTreeNode lookup and bounds; c240-c245 + VS s0 = shrub trail collision"
+description: "SpeedTree VS variant map (STB20xx sun vs point-light passes, STFROND, STLEAF) and which we override; tree draws are BATCHED: per-tree hook = branch vtable slot 13, leaf UpdatePipeline 0x7F0BC0 (not SetupShaderPrograms); follow-up passes are ZFUNC EQUAL; BSTreeNode lookup and bounds; c240-c246 + VS s0/s1 = shrub trail collision"
 metadata:
   type: project
 ---
@@ -62,9 +62,10 @@ composites, no collision: any tree that `TreeCollisionReaches` draws per tree). 
 there, never in one shader, or batched and single tree shadows split apart.
 
 **Shrub collision registers:** c240-c242 = rows of `scale * rot` with world x/y in c240.w/c241.w,
-c243 = (live flag, push / scale², flatten / scale², scale / bound); c244-c245 =
-`TESR_GrassTrailWindow` / `TESR_GrassTrailTime`; vertex sampler s0 = `TESR_GrassTrailShrub`. c240-c243
-are declared in `ExtraShaders/Includes/TreeCollision.hlsl`; c244-c245 and the sampler are declared in
+c243 = (live flag, push / scale², flatten / scale², scale / bound); c244-c246 =
+`TESR_GrassTrailWindow` / `TESR_GrassTrailTime` / `TESR_GrassTrailFarWindow`; vertex samplers s0 =
+`TESR_GrassTrailShrub`, s1 = `TESR_GrassTrailFarShrub`. c240-c243 are declared in
+`ExtraShaders/Includes/TreeCollision.hlsl`; c244-c246 and the samplers are declared in
 EACH top-level includer, because TextureManager parses `TESR_` sampler declarations from the top-level
 source only (one declared in an include stays silently unbound; `Tools/Tests/Check-ShaderSamplerDecls.ps1`
 catches it). The include nests `#include "../Grass/Includes/GrassTrail.hlsl"`, which D3DX resolves

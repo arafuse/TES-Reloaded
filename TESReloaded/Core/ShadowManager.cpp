@@ -259,6 +259,8 @@ void ShadowManager::PublishShadowBiasConstants(SettingsShadowStruct::ExteriorsSt
 	Sm.ShadowBiasDeferred.z = Ext.deferredConstBias * ScaleNear * WorldToOrthoDepth;
 	Sm.ShadowBiasDeferred.w = Ext.deferredFarConstBias * ScaleFar * WorldToOrthoDepth;
 	Sm.ShadowBiasSkin.x = Ext.deferredSkinConstBias * ScaleSkin * WorldToOrthoDepth;
+	Sm.ShadowBiasSkin.y = Ext.deferredSkinGroundBias * ScaleSkin * WorldToOrthoDepth;
+	Sm.ShadowBiasSkin.z = Ext.deferredSkinTerminatorWidth;
 
 	Sm.ShadowBiasAdaptive.x = Ext.BiasTerminatorWidth;
 	Sm.ShadowBiasAdaptive.y = Ext.BiasMaxSlope;
@@ -1341,6 +1343,7 @@ void ShadowManager::CollectCellGeo(TESObjectCELL* Cell, SettingsShadowStruct::Fo
 		}
 		bool IsActorRef = (TypeID >= TESForm::FormType::kFormType_NPC && TypeID <= TESForm::FormType::kFormType_LeveledCreature);
 		bool IsTreeRef = (TypeID == TESForm::FormType::kFormType_Tree);
+		if (ShadowMapType == MapSkin && IsActorRef) ActorNormalRoots.insert(Node);
 		CollectExteriorGeo(Node, HasWater, ShadowMapType, IsActorRef, IsTreeRef);
 	}
 }
@@ -2336,6 +2339,23 @@ void ShadowManager::BuildPointGeoLists(UInt64* Checksums) {
 	}
 }
 
+// Retiring slots are not classified, so actors under only a fading shadow fall back to the depth-rebuilt
+// normal for that fade.
+void ShadowManager::AddPointActorRoots() {
+	for (int s = 0; s < PointLightMax; s++)
+		for (NiNode* Root : CubeMapActorMap[s]) ActorNormalRoots.insert(Root);
+	if (NiNode* Node = Player->GetNode()) ActorNormalRoots.insert(Node);
+	if (Player->firstPersonNiNode) ActorNormalRoots.insert(Player->firstPersonNiNode);
+}
+
+bool ShadowManager::IsActorNormalDraw(NiAVObject* Geometry) {
+	if (ActorNormalRoots.empty()) return false;
+	NiAVObject* Object = Geometry;
+	for (int Hop = 0; Object && Hop < 32; Hop++, Object = Object->m_parent)
+		if (ActorNormalRoots.count(Object)) return true;
+	return false;
+}
+
 void ShadowManager::SetupCubeMapRenderState() {
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
@@ -2481,12 +2501,19 @@ bool ShadowManager::CullCubeCastersToView(const D3DXVECTOR3& LightPos, float Far
 	return Culled;
 }
 
+// [Point] ActorsEveryFrame: the pose checksum only sees whole-unit moves of an actor's bound and
+// misses limbs animating in place, so a cube with an actor in reach is redrawn every frame instead.
+bool ShadowManager::PointSlotActorsEveryFrame(int Slot) {
+	return TheSettingManager->SettingsShadows.Point.ActorsEveryFrame && !CubeMapActorMap[Slot].empty();
+}
+
 // A slot's cached cube is reused unless something it depends on changed.
 bool ShadowManager::PointSlotNeedsRebake(int Slot, UInt64 Checksum) {
 	PointLightSlot& Slot_ = PointSlots[Slot];
 	if (!Slot_.Valid) return true;          // never baked, or reassigned to a different light
 	if (Slot_.ViewCulled) return true;      // baked for last frame's view only
 	if (!EnableStaticMaps) return true;     // post-cell-change warmup: havok still settling
+	if (PointSlotActorsEveryFrame(Slot)) return true;
 	NiPoint3 Origin = PointShadowOrigin(Slot_.Light);
 	D3DXVECTOR3 Pos(Origin.x, Origin.y, Origin.z);
 	// Covers carried torches too: a moving light is simply a moved light.
@@ -2519,8 +2546,9 @@ void ShadowManager::BakePointCube(int Slot) {
 	CubeMapGeoList.clear();
 	for (NiNode* RefNode : CubeMapRefMap[Slot]) CollectCubeMapGeometry(RefNode, CubeMapGeoList);
 	for (NiNode* RefNode : CubeMapActorMap[Slot]) CollectCubeMapGeometry(RefNode, CubeMapGeoList);
-	// A carried light rebakes every frame anyway, so its cube can be cut to this frame's view.
-	PointSlots[Slot].ViewCulled = TheSettingManager->SettingsShadows.Point.ViewCull && PointSlots[Slot].Light->CanCarry
+	// Carried lights and actor cubes rebake every frame anyway, so their cubes can be cut to this frame's view.
+	PointSlots[Slot].ViewCulled = TheSettingManager->SettingsShadows.Point.ViewCull
+		&& (PointSlots[Slot].Light->CanCarry || PointSlotActorsEveryFrame(Slot))
 		&& CullCubeCastersToView(D3DXVECTOR3(LightPos->x, LightPos->y, LightPos->z), LightPos->w);
 	CubeMapGeoWorld.resize(CubeMapGeoList.size());
 	for (size_t g = 0; g < CubeMapGeoList.size(); g++)
@@ -2621,6 +2649,7 @@ void ShadowManager::RenderPointShadows() {
 	{
 		ScopeTimer profileClassify(Phase_PointClassify);
 		BuildPointGeoLists(Checksums);
+		AddPointActorRoots();
 	}
 
 	{
@@ -2640,6 +2669,8 @@ void ShadowManager::RenderPointShadows() {
 
 void ShadowManager::RenderShadowMaps() {
 	Global->RenderShadowMaps(); //Window reflections seem to be rendered here
+	// Refilled below by the sun skin map and the point-shadow slots, before the main pass reads it.
+	ActorNormalRoots.clear();
 	static bool OcclusionFlagsLogged = false;
 	if (!OcclusionFlagsLogged && OcclusionCullFlagsHeld()) {
 		OcclusionFlagsLogged = true;

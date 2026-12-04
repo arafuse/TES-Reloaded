@@ -17,6 +17,7 @@ row_major float4x4 TESR_ShadowCameraToLightTransform[2] : register(c34);
 row_major float4x4 TESR_ShadowCameraToLightTransformSkin : register(c50);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c100);
 float4 TESR_GEOM_EyePosition : register(c128);
+#include "Includes/ActorNormal.hlsl"
 
 // Registers:
 //
@@ -60,6 +61,7 @@ struct VS_OUTPUT {
     float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
     float4 texcoord_9 : TEXCOORD9;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 // Code:
@@ -89,6 +91,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.texcoord_9 = mul(r0, TESR_ShadowCameraToLightTransformSkin);
     OUT.texcoord_8 = mul(r0, TESR_InvViewProjectionTransform);
     OUT.texcoord_4.xyz = normalize(m12.xyz);
+    OUT.ActorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.LNORMAL.xyz, 0)), TESR_InvViewProjectionTransform).xyz, r0.w);
 
     return OUT;
 };

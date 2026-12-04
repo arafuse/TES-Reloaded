@@ -2160,7 +2160,7 @@ public:
 assert(sizeof(NiGeometryData) == 0x040);
 
 // NiTriBasedGeomData : NiGeometryData (adds the triangle count). Offsets are the documented Oblivion
-// layout; validated by the Task 1 spike before any draw code relies on them.
+// layout.
 class NiTriBasedGeomData : public NiGeometryData {
 public:
 	UInt16						NumTriangles;		// 040

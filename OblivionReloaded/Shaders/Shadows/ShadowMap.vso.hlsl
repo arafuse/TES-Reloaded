@@ -12,7 +12,9 @@ float4 LeafBase[48] : register(c83);
 
 float4 TESR_GrassTrailWindow : register(c244);
 float4 TESR_GrassTrailTime : register(c245);
+float4 TESR_GrassTrailFarWindow : register(c246);
 sampler2D TESR_GrassTrailShrub : register(s0) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+sampler2D TESR_GrassTrailFarShrub : register(s1) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 #include "../ExtraShaders/Includes/TreeCollision.hlsl"
 #include "ShadowMapTree.hlsl"
 

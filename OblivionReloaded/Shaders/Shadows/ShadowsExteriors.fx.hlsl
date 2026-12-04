@@ -6,6 +6,10 @@
 // compiled effect that still outputs colour), so keep it declared.
 bool ShadowOutputsFactor = true;
 
+// Debug view, 0 = off. 1 = tint green every pixel carrying the actor normal mark (ActorNormal.hlsl),
+// i.e. the pixels that take the actor skin bias instead of the ground one.
+#define SUN_SHADOW_DEBUG 0
+
 float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4x4 TESR_ProjectionTransform;
@@ -25,7 +29,7 @@ float4 TESR_ShadowBiasDeferred; // adaptive: xy = near/far normal offset (world)
 // below uses it to switch itself off when the maps are frozen. If nothing ever publishes it, 0 makes
 // the ramp disable itself -- the safe failure mode.
 float4 TESR_ShadowBiasAdaptive; // x = terminator width, y = max slope clamp, z = adaptive enable, w = sun active (0/1)
-float4 TESR_ShadowBiasSkin; // x = actor (skin map) depth bias (normalized), adaptive path only
+float4 TESR_ShadowBiasSkin; // adaptive path only: skin map depth bias (normalized) x = marked actor pixels, y = everything else (flat); z = marked actors' smooth terminator N.L width, 0 = off
 float4 TESR_ShadowSkinBounds; // skin map UV rect holding every caster (xy min, zw max)
 // x = static-map crossfade progress: 0 = fully on the previous bake, 1 = fully on the current one.
 // 1 is the steady state and the value this shader branches on to skip the previous map set entirely.
@@ -96,11 +100,11 @@ float readDepth(in float2 coord : TEXCOORD0)
 
 // POM shadow side channel: x = geometric view depth, y = view depth of the parallax relief, written
 // by the PAR first-pass shaders. Used only where x still matches this pixel's depth, i.e. where that
-// PAR draw is still the visible surface; anything drawn over it later fails the match.
-float reliefDepth(in float2 coord, in float depth)
+// PAR draw is still the visible surface; anything drawn over it later fails the match. y < 0 is an
+// actor normal instead (ActorNormal.hlsl), which marks the pixel for the actor skin bias.
+float reliefDepth(in float2 pom, in float depth)
 {
-	float2 pom = tex2D(TESR_POMDepthBuffer, coord).xy;
-	return (abs(pom.x - depth) < depth * 0.001f) ? pom.y : depth;
+	return (pom.y > 0.0f && abs(pom.x - depth) < depth * 0.001f) ? pom.y : depth;
 }
 
 // toWorld is affine in the UV, so the view ray one texel over is this pixel's ray plus a constant
@@ -146,6 +150,7 @@ float AddProximityLight(float4 WorldPos, float4 ExternalLightPos) {
 
 #include "ShadowsExteriorsLookup.hlsl"
 #include "SceneLightTotal.hlsl"
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 float4 Shadow(VSOUT IN) : COLOR0{
 	float3 color = 1.0f;
@@ -158,7 +163,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	}
 
 	// The receiver follows the parallax relief; the normal keeps geometric depth.
-	float depth = reliefDepth(IN.UVCoord, readDepth(IN.UVCoord));
+	float geometricDepth = readDepth(IN.UVCoord);
+	float2 pom = tex2D(TESR_POMDepthBuffer, IN.UVCoord).xy;
+	float depth = reliefDepth(pom, geometricDepth);
 	float3 camera_vector = toWorld(IN.UVCoord) * depth;
 	float4 world_pos = float4(TESR_CameraPosition.xyz + camera_vector, 1.0f);
 
@@ -169,12 +176,16 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	if (sunMapsLive) {
 		float fogCoeff = (saturate((distance(world_pos, TESR_CameraPosition.xyz) - ((TESR_FogData.y - 2000))) / 1000)) + 1.0f;
 		float3 raw = getRawNormal(IN.UVCoord);
+		// Marked actor pixels carry the smooth normal the engine lights them with (ActorNormal.hlsl).
+		float3 actorN;
+		bool actor = DecodeActorNormal(pom, geometricDepth, actorN);
 
 		float4 posNear;
 		float4 posFar;
 		float biasNear;
 		float biasFar;
 		float biasSkin;
+		float skinWeight = 1.0f;
 		float facing;
 
 		if (TESR_ShadowBiasAdaptive.z > 0.5f) {
@@ -198,7 +209,22 @@ float4 Shadow(VSOUT IN) : COLOR0{
 			float slope = min(sqrt(saturate(1.0f - ndlSafe * ndlSafe)) / ndlSafe, TESR_ShadowBiasAdaptive.y);
 			biasNear = TESR_ShadowBiasDeferred.z * (1.0f + slope);
 			biasFar = TESR_ShadowBiasDeferred.w * (1.0f + slope);
-			biasSkin = TESR_ShadowBiasSkin.x * (1.0f + slope);
+			// Only actors are in the skin map, so only actor pixels can shadow themselves in it; every
+			// other receiver takes the flat ground bias and the shadow meets the feet.
+			// Marked actors use their smooth normal: the slope stops stepping at triangle edges, and their
+			// sun-away side darkens along the engine's smooth terminator instead of the faceted skin map's.
+			biasSkin = TESR_ShadowBiasSkin.y;
+			if (actor) {
+				float ndlS = dot(actorN, toSun);
+				float ndlSafeS = max(abs(ndlS), 0.05f);
+				float slopeS = min(sqrt(saturate(1.0f - ndlSafeS * ndlSafeS)) / ndlSafeS, TESR_ShadowBiasAdaptive.y);
+				biasSkin = TESR_ShadowBiasSkin.x * (1.0f + slopeS);
+				// A moonless night publishes a zero light direction (Shadows.ini SunUpThreshold): no ramp then.
+				if (TESR_ShadowBiasSkin.z > 0.0f && dot(toSun, toSun) > 0.5f) {
+					facing = smoothstep(0.0f, TESR_ShadowBiasSkin.z, ndlS);
+					skinWeight = facing;
+				}
+			}
 
 			// World-space normal offset, growing with tilt, applied before the transforms.
 			// TESR_ShadowBiasDeferred.xy arrive pre-scaled to world units per cascade.
@@ -231,14 +257,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 		float Shadow = StaticTerm(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar,
 		                          TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
-		                          posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, facing);
+		                          posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 
 		// Crossfade from the previous static bake while a rebake fades in over
 		// [Exteriors] FadeTime; in steady state .x is 1 and the branch is skipped.
 		if (TESR_ShadowFadeData.x < 1.0f) {
 			float prevShadow = StaticTerm(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev,
 			                              TESR_ShadowCameraToLightTransformNearPrev, TESR_ShadowCameraToLightTransformFarPrev,
-			                              posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, facing);
+			                              posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 			Shadow = lerp(prevShadow, Shadow, TESR_ShadowFadeData.x);
 		}
 
@@ -248,7 +274,7 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		// keep theirs: (sun * base + points) / (base + points). Without point light this is just sun.
 		[branch]
 		if (sun < 1.0f && TESR_ShadowBaseLight.z > 0.0f) {
-			float3 N = (dot(raw, camera_vector) > 0.0f) ? -raw : raw;
+			float3 N = actor ? actorN : ((dot(raw, camera_vector) > 0.0f) ? -raw : raw);
 			float base = BaseLightAt(N);
 			float points = SlotLightAt(camera_vector, N) + FillLightAt(camera_vector, N);
 			sun = lerp(sun, 1.0f, points / max(base + points, 0.0001f));
@@ -256,6 +282,10 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 		color.rgb *= sun;
 	}
+#if SUN_SHADOW_DEBUG == 1
+	float3 debugN;
+	if (DecodeActorNormal(pom, geometricDepth, debugN)) color *= float3(0.3f, 1.0f, 0.3f);
+#endif
 	return float4(color, 1.0f);
 
 }

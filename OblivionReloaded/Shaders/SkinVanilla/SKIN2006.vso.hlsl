@@ -61,15 +61,17 @@ struct VS_OUTPUT {
     float4 color_0 : COLOR0;
     float4 color_1 : COLOR1;
     float4 position : POSITION;
-    float2 texcoord_0 : TEXCOORD0;
-    float3 texcoord_1 : TEXCOORD1;
-    float3 texcoord_2 : TEXCOORD2;
+    float4 texcoord_0 : TEXCOORD0;
+    float4 texcoord_1 : TEXCOORD1;
+    float4 texcoord_2 : TEXCOORD2;
     float4 texcoord_4 : TEXCOORD4;
     float4 texcoord_5 : TEXCOORD5; //Shadow Near
-    float3 texcoord_6 : TEXCOORD6;
+    float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7; //Shadow Far
     float4 texcoord_8 : TEXCOORD8; //Inverse pos
 };
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -100,6 +102,11 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.texcoord_7 = mul(OUT.position, TESR_ShadowCameraToLightTransform[0]);
     OUT.texcoord_5 = mul(OUT.position, TESR_ShadowCameraToLightTransformSkin);
     OUT.texcoord_8 = mul(OUT.position, TESR_InvViewProjectionTransform);
+    float4 actorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.normal.xyz, 0)), TESR_InvViewProjectionTransform).xyz, OUT.position.w);
+    OUT.texcoord_1.w = actorNormal.x;
+    OUT.texcoord_2.w = actorNormal.y;
+    OUT.texcoord_6.w = actorNormal.z;
+    OUT.texcoord_0.zw = float2(actorNormal.w, 0.0f);
 
     return OUT;
 };

@@ -38,10 +38,10 @@ float4 TESR_SpecularData : register(c101);
 // Structures:
 
 struct VS_OUTPUT {
-    float2 BaseUV : TEXCOORD0;
-    float3 texcoord_1 : TEXCOORD1_centroid;
-    float3 texcoord_2 : TEXCOORD2_centroid;
-    float3 texcoord_3 : TEXCOORD3_centroid;
+    float4 BaseUV : TEXCOORD0;
+    float4 texcoord_1 : TEXCOORD1_centroid;
+    float4 texcoord_2 : TEXCOORD2_centroid;
+    float4 texcoord_3 : TEXCOORD3_centroid;
     float4 texcoord_4 : TEXCOORD4;
 	float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
@@ -52,7 +52,10 @@ struct VS_OUTPUT {
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
+
+#include "Includes/ActorNormal.hlsl"
 
 
 PS_OUTPUT main(VS_OUTPUT IN) {
@@ -108,6 +111,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.color_0.a = r0.w * AmbientColor.a;
     OUT.color_0.rgb = q10.xyz;
 
+    OUT.ActorNormal = ActorNormalOutput(float4(IN.texcoord_1.w, IN.texcoord_2.w, IN.texcoord_3.w, IN.BaseUV.z));
     return OUT;
 };
 

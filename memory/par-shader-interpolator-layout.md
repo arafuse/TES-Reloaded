@@ -36,7 +36,8 @@ relief view depth); VSOs emit `DepthData : TEXCOORD8` = (clip.w, eye distance).
 `ShaderManager::BindPOMDepth` puts the G32R32F `TESR_POMDepthBuffer` on RT1 only under those draws in
 the main scene (ZWrite on, no blend) and it is cleared per main scene. ShadowsExteriors/ShadowsPoint
 (`reliefDepth`) use the relief depth for the receiver POSITION only where the stored geometric depth
-matches the pixel's depth within 0.1%; normals stay geometric. Relief LIFTS toward the eye (height 1 =
+matches the pixel's depth within 0.1% and `y > 0`; normals stay geometric. Actor base passes reuse
+the same target with `y < 0` for their smooth normal ([[actor-normal-side-channel]]). Relief LIFTS toward the eye (height 1 =
 `POM.ini ShadowReliefScale` units): pushing into the wall would let the flat wall in the shadow map
 occlude every recess.
 

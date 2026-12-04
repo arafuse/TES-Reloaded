@@ -26,7 +26,9 @@ float4 TESR_PointLightColor[2]: register(c18);
 float4 TESR_GrassCollisionParams : register(c253);
 float4 TESR_GrassTrailWindow : register(c249);
 float4 TESR_GrassTrailTime : register(c250);
+float4 TESR_GrassTrailFarWindow : register(c251);
 sampler2D TESR_GrassTrailTall : register(s0) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+sampler2D TESR_GrassTrailFarTall : register(s1) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 
 //
 //

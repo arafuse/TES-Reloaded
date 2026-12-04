@@ -48,13 +48,17 @@ struct VS_OUTPUT {
     float3 texcoord_3 : TEXCOORD3_centroid;
     float4 texcoord_4 : TEXCOORD4;
     float4 texcoord_5 : TEXCOORD5;
+    float4 ActorNormal : TEXCOORD6;
     float3 texcoord_7 : TEXCOORD7_centroid;
     float4 texcoord_8 : TEXCOORD8;
 };
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 // Code:
 
@@ -119,6 +123,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.color_0.rgb = ((saturate((1 - att0.x) - att13.x) * q11.xyz) + r3.xyz) + AmbientColor.rgb;
     // partial precision
     OUT.color_0.rgb *= Shadow;
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
 
     return OUT;
 };

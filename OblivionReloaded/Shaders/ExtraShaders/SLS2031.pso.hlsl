@@ -7,6 +7,7 @@ sampler2D BaseMap : register(s0);
 sampler2D NormalMap : register(s1);
 sampler2D AttenuationMap : register(s4);
 #include "Includes/WetActor.hlsl"
+#include "Includes/ActorNormal.hlsl"
 
 struct VS_OUTPUT {
 	float2 BaseUV : TEXCOORD0;
@@ -15,10 +16,12 @@ struct VS_OUTPUT {
 	float3 Light2Dir : TEXCOORD3_centroid;
 	float4 Att1UV : TEXCOORD4;
 	float4 Att2UV : TEXCOORD5;
+	float4 ActorNormal : TEXCOORD6;
 };
 
 struct PS_OUTPUT {
 	float4 Color : COLOR0;
+	float4 ActorNormal : COLOR1;
 };
 
 PS_OUTPUT main(VS_OUTPUT IN) {
@@ -35,5 +38,6 @@ PS_OUTPUT main(VS_OUTPUT IN) {
 
 	OUT.Color.rgb = (Lit + AmbientColor.rgb) * WetLightScale(Normal.a);
 	OUT.Color.a = Base.a;
+	OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
 	return OUT;
 }

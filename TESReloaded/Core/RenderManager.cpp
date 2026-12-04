@@ -81,11 +81,11 @@ void RenderManager::ApplyPass(ScenePass Pass) {
 }
 
 // Writes the pass's projection depth row. Called per draw as a belt-and-braces measure in case the
-// engine does not rebuild projMatrix from the frustum at pass start; Task 2's diagnostic measures
-// whether it does. INERT at PassFull: outside the two passes the engine, ShadowManager and the
-// off-screen water-reflection render own their own cameras and matrices, and writing the main
-// camera's depth row into them corrupts the result. (ApplyPass writes the pass's row once at each
-// pass boundary; that is where the real (n, F) row is restored when the shell ends.)
+// engine does not rebuild projMatrix from the frustum at pass start. INERT at PassFull: outside the
+// two passes the engine, ShadowManager and the off-screen water-reflection render own their own
+// cameras and matrices, and writing the main camera's depth row into them corrupts the result.
+// (ApplyPass writes the pass's row once at each pass boundary; that is where the real (n, F) row is
+// restored when the shell ends.)
 //
 // At PassNear this row is (n, M), but any raw shader that samples TESR_DepthBuffer during the shell
 // is reading the FAR pass's resolve, which is encoded (M, F). One matrix cannot serve both: the

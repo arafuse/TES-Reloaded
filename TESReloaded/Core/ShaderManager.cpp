@@ -269,6 +269,8 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.CollisionParams;
 	else if (!strcmp(Name, "TESR_GrassTrailWindow"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailWindow;
+	else if (!strcmp(Name, "TESR_GrassTrailFarWindow"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailFarWindow;
 	else if (!strcmp(Name, "TESR_GrassTrailTime"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.TrailTime;
 	else if (!strcmp(Name, "TESR_GroundcoverPressParams"))
@@ -1296,17 +1298,15 @@ ShaderManager::ShaderManager() {
 	EffectTexture->GetSurfaceLevel(0, &EffectSurface);
 	TAATexture->GetSurfaceLevel(0, &TAASurface);
 	PingTexture->GetSurfaceLevel(0, &PingSurface);
-	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM
-	// shadows are just flat.
-	bool UsePOMDepth = TheSettingManager->SettingsMain.Shaders.POM || TheSettingManager->SettingsMain.Shaders.Terrain;
-	if (UsePOMDepth &&
-		SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
+	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM shadows are just flat.
+	// Created even with every consumer off, since the menu can enable them later (see POMDepthNeeded).
+	if (SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
 		POMDepthTexture->GetSurfaceLevel(0, &POMDepthSurface);
 		POMDepthBlendable = CanBlendPOMDepth();
 		if (!POMDepthBlendable) Logger::Log("WARNING: TESR_POMDepthBuffer cannot be blended; terrain shadow relief follows the base layer only.");
 	}
-	else if (UsePOMDepth)
-		Logger::Log("WARNING: TESR_POMDepthBuffer could not be created; POM and terrain shadows stay flat.");
+	else
+		Logger::Log("WARNING: TESR_POMDepthBuffer could not be created; POM and terrain shadows stay flat, actors unmarked.");
 	if (TheSettingManager->SettingsMain.Shaders.Grass) GrassTrail::Create(TheRenderManager->device);
 	UseIntervalUpdate = TheSettingManager->SettingsShadows.Exteriors.UseIntervalUpdate;
 	if (TheSettingManager->SettingsMain.Develop.CompileShaders) {
@@ -1968,11 +1968,9 @@ static void ApplyGrassDensitySettings(int density) {
 const int kGrassMaxNPCs = 16;
 static_assert(1 + kGrassMaxNPCs <= ShaderManager::GrassMaxSources, "grass collision source list too small");
 
-// Actors stamped into the grass trail map besides the player.
-const int kGrassMaxTrailActors = 64;
-
-// Half the trail map window: actors farther than this on either axis cannot be stamped.
-const float kGrassTrailHalfWindow = 2048.0f;
+// Actors stamped into the grass trail maps besides the player, nearest first. The fine map only
+// takes the ones inside its window; the far map takes all of them.
+const int kGrassMaxTrailActors = 128;
 
 struct TrailActor { GrassTrail::Stamper stamper; float distSq; };
 
@@ -2089,7 +2087,7 @@ static bool GrassSphereInView(const GrassViewCull& cull, float x, float y, float
 }
 
 // collisionRadius is the unscaled tall-grass collision radius; each actor's own scale is applied to it
-// for the view test. Living actors inside the trail map window are also collected as trail stampers,
+// for the view test. Living actors within the grass draw distance are also collected as trail stampers,
 // without the view cull, so an off-screen actor still leaves a wake.
 static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESObjectREFR* player,
                                         ActorDist nearest[], int& count, float maxTrackDistSq,
@@ -2104,12 +2102,10 @@ static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESO
 					float dx = ref->pos.x - player->pos.x;
 					float dy = ref->pos.y - player->pos.y;
 					float distSq = dx * dx + dy * dy;
-					if (fabsf(dx) < kGrassTrailHalfWindow && fabsf(dy) < kGrassTrailHalfWindow) {
-						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, GrassActorRadiusScale(ref) }, distSq };
-						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
-					}
 					if (distSq < maxTrackDistSq) {
 						float scale = GrassActorRadiusScale(ref);
+						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, scale }, distSq };
+						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
 						float cullRadius = collisionRadius * scale + kGrassActorHalfHeight + kGrassViewMargin;
 						if (GrassSphereInView(cull, ref->pos.x, ref->pos.y, ref->pos.z + kGrassActorHalfHeight, cullRadius))
 							TryInsertActor(nearest, count, { ref->pos.x, ref->pos.y, distSq, scale });
@@ -2193,6 +2189,7 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 	GrassTrail::Constants trailConsts = {};
 	GrassTrail::Update(stampers, stamperCount, Player->pos.x, Player->pos.y, Player->GetWorldSpace(), trailConsts);
 	ShaderConst.Grass.TrailWindow = trailConsts.Window;
+	ShaderConst.Grass.TrailFarWindow = trailConsts.FarWindow;
 	ShaderConst.Grass.TrailTime = trailConsts.Time;
 }
 
@@ -3893,12 +3890,22 @@ void ShaderManager::RenderShadowsMidScene() {
 
 }
 
+/// Whether anything writes or reads TESR_POMDepthBuffer this frame: POM and near-land relief, the point
+/// shadows' actor normals and the sun apply's actor mark. Read per frame, as the menu can toggle them.
+bool ShaderManager::POMDepthNeeded() {
+
+	SettingManager* S = TheSettingManager;
+	return S->SettingsMain.Shaders.POM || S->SettingsMain.Shaders.Terrain ||
+		S->SettingsShadows.Point.Enabled || S->SettingsShadows.Exteriors.UsePostProcessing;
+
+}
+
 /// Zeroes TESR_POMDepthBuffer at the start of the main scene, so last frame's PAR pixels cannot match.
-/// A zero geometric depth never matches a real one in the shadow effects.
+/// A zero geometric depth never matches a real one in the shadow effects. Skipped while nothing uses it.
 void ShaderManager::ClearPOMDepth() {
 
 	BindPOMDepth(false);
-	if (POMDepthSurface) TheRenderManager->device->ColorFill(POMDepthSurface, NULL, 0);
+	if (POMDepthSurface && POMDepthNeeded()) TheRenderManager->device->ColorFill(POMDepthSurface, NULL, 0);
 
 }
 
@@ -4095,8 +4102,7 @@ void ShaderManager::FlattenShellDepth() {
 // refracts the far pass's PRE-water frame everywhere else rather than its already-shaded water. A
 // blind blit of the live target instead leaves a strip of doubly-extinguished water along the
 // boundary. Called at the shell's first near-water draw - the last moment its depth-stencil holds all
-// of its geometry and none of its water, which is also what the pre-water clamp needs. See the
-// near-shell design doc, "A fresh TESR_RenderedBuffer capture" and "A fifth defect".
+// of its geometry and none of its water, which is also what the pre-water clamp needs.
 //
 // Returns true when ShellMaskTexture holds this instant's coverage resolve, which the clamp then
 // reuses. False means the caller must fall back to the blind blit and let the clamp resolve itself.

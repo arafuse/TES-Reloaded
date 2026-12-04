@@ -1,6 +1,6 @@
 ---
 name: grass-trail-map
-description: CPU-written grass/shrub trail map (3 RGBA16 textures: tall, ground, shrub); layout, neutral encoding, 256 s time wrap and sweep, hold, ring rule, trail clock, upload, VS sampler binding via the device path, core test command
+description: CPU-written grass/shrub trail map (3 RGBA16 textures: tall, ground, shrub) plus a coarse far map (tall + shrub, no ground) out to the grass draw distance; layout, neutral encoding, 256 s time wrap and sweep, hold, ring rule, trail clock, upload, VS sampler binding via the device path, core test command
 metadata:
   type: project
 ---
@@ -16,6 +16,18 @@ and `Layer_Shrub` (VS sampler `TESR_GrassTrailShrub` in the SpeedTree and Shadow
 tall encoding, profile and springiness curve at `TreeCollisionRadius x actor scale` (0, so unstamped, when
 `TreeCollision` is off), and exists only when the tall layer does (vertex texture fetch). Shrubs share the grass
 recovery and springiness. Per-tree constants and the bend are in [[speedtree-shader-variants]].
+
+**Far map.** A second `GrassTrailMap::Map` of 64-unit cells (`kFarCellSize`, 32768 units across, recentring
+after 64 cells = 4096 units, so at least 12288 units around the player stay covered) holds only the tall and
+shrub layers (`Map(kFarCellSize, false)`: the ground layer has no storage and ignores stamps; groundcover stays
+fine-map only). Every stamper is stamped into both maps; far stamps use at least 1.5 far cells of radius
+(`kFarMinStampCells`) or a footprint can fall between cell centres. Shaders read it through `GrassTrailBend`
+(`GrassTrail.hlsl`): fine map inside its window, handing over to the far map across the last 256 units of the
+fine window (`GrassTrailHandover`, also the far window's edge fade). Samplers `TESR_GrassTrailFarTall` /
+`TESR_GrassTrailFarShrub` on vertex sampler 1, window `TESR_GrassTrailFarWindow`; the clock constant is shared.
+A layer's fine and far textures are created together or not at all (an unbound far sampler would read garbage).
+`TallReaches`/`ShrubReaches` test the fine map's live box, then the far map's box and `Map::LiveIn` (per-row live
+spans), because far actors scatter and one box would cover nearly every batch.
 
 **Encodings** (16-bit UNORM per channel, `D3DFMT_A16B16G16R16`):
 - Tall: R,G = signed push vector (`v*0.5+0.5`), B = peak influence, A = press time.
@@ -50,10 +62,10 @@ one and eat the edge of the wake. Neighbours in the ring share the press time wi
 blend stays correct.
 
 **Stamping.** A cell takes the new stamp only if its new peak is at least its current weight
-(`peak x spring(age)`). Stampers are the player plus up to 64 living actors within +-2048 units,
+(`peak x spring(age)`). Stampers are the player plus up to 128 living actors within the grass `MaxDistance`,
 not view-culled, nearest first (collected in `ShaderManager`'s grass constant update). A stationary
 stamper is skipped when it moved less than 2 units and its last stamp is under 33 ms old (per-RefId
-cache, capped at 256 entries). A teleport (over 1024 units) or a worldspace change resets both layers.
+cache, capped at 256 entries). A teleport (over 1024 units) or a worldspace change resets both maps.
 The separate view-culled `GrassCollisionSources` list (player + nearest NPCs) is read only by GrassCover
 (player slot) and TreeCover (non-empty check).
 

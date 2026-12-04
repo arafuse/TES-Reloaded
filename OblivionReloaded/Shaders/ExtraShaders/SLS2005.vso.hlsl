@@ -18,6 +18,7 @@ row_major float4x4 TESR_ShadowCameraToLightTransform[2] : register(c34);
 row_major float4x4 TESR_ShadowCameraToLightTransformSkin : register(c120);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c97);
 #include "Includes/WetActorVS.hlsl"
+#include "Includes/ActorNormal.hlsl"
 
 // Registers:
 //
@@ -66,6 +67,7 @@ struct VS_OUTPUT {
 	float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
     float4 texcoord_9 : TEXCOORD9;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 // Code:
@@ -170,6 +172,7 @@ VS_OUTPUT main(VS_INPUT IN) {
 	OUT.texcoord_7 = mul(mdl16, TESR_ShadowCameraToLightTransform[1]);
     OUT.texcoord_9 = mul(mdl16, TESR_ShadowCameraToLightTransformSkin);
     OUT.texcoord_8 = mul(mdl16, TESR_InvViewProjectionTransform);
+    OUT.ActorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(wetN, 0)), TESR_InvViewProjectionTransform).xyz, mdl16.w);
 
     return OUT;
 };

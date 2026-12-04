@@ -21,6 +21,8 @@ static_assert(GrassTrailMap::kStampHold >= 2.0f * kStampMinInterval && GrassTrai
 	"the press hold must cover a standing actor's restamp interval");
 const size_t kMaxCachedStampers = 256;
 const int    kStagingCount = 3;
+// Smallest far-map stamp radius, in far cells: a smaller footprint can fall between cell centres and leave no mark.
+const float  kFarMinStampCells = 1.5f;
 
 struct LayerTextures {
 	IDirect3DTexture9* Default = NULL;
@@ -33,10 +35,16 @@ struct LayerTextures {
 	GrassTrailMap::WorldBounds Bounds = {};
 };
 
+// One trail map and its textures. The fine map has every layer; the far map has no ground layer.
+struct TrailSet {
+	GrassTrailMap::Map* Map = NULL;
+	LayerTextures Layers[Layer_Count];
+};
+
 struct LastStamp { float X, Y; double T; };
 
-GrassTrailMap::Map* TrailMap = NULL;
-LayerTextures Layers[Layer_Count];
+TrailSet Fine;
+TrailSet Far;
 std::unordered_map<UInt32, LastStamp> LastStamps;
 std::vector<GrassTrailMap::Rect> DirtyRects;
 const void* LastSpace = NULL;
@@ -69,6 +77,18 @@ bool CreateLayer(IDirect3DDevice9* Device, LayerTextures& L, const char* Name) {
 	return Ok;
 }
 
+// The shaders sample both maps of a vertex layer, so its fine and far textures exist together or not at all.
+bool CreatePair(IDirect3DDevice9* Device, GrassTrailMap::LayerId Id, const char* FineName, const char* FarName) {
+	bool Ok = CreateLayer(Device, Fine.Layers[Id], FineName) && CreateLayer(Device, Far.Layers[Id], FarName);
+	if (!Ok) {
+		ReleaseLayer(Fine.Layers[Id]);
+		ReleaseLayer(Far.Layers[Id]);
+	}
+	Fine.Layers[Id].Enabled = Ok;
+	Far.Layers[Id].Enabled = Ok;
+	return Ok;
+}
+
 bool SupportsVertexTextures(IDirect3DDevice9* Device) {
 	IDirect3D9* D3D = NULL;
 	D3DDEVICE_CREATION_PARAMETERS Params;
@@ -84,26 +104,32 @@ bool SupportsVertexTextures(IDirect3DDevice9* Device) {
 }
 
 void ResetAll() {
-	TrailMap->Reset();
+	Fine.Map->Reset();
+	Far.Map->Reset();
 	LastStamps.clear();
 }
 
-void RefreshBounds() {
+void RefreshBounds(TrailSet& Set) {
 	for (int Id = 0; Id < Layer_Count; Id++) {
-		LayerTextures& L = Layers[Id];
-		L.HasBounds = L.Enabled && TrailMap->LiveBounds((GrassTrailMap::LayerId)Id, L.Bounds);
+		LayerTextures& L = Set.Layers[Id];
+		L.HasBounds = L.Enabled && Set.Map->LiveBounds((GrassTrailMap::LayerId)Id, L.Bounds);
 	}
 }
 
-void Upload(GrassTrailMap::LayerId Id) {
-	LayerTextures& L = Layers[Id];
+void RefreshBounds() {
+	RefreshBounds(Fine);
+	RefreshBounds(Far);
+}
+
+void Upload(TrailSet& Set, GrassTrailMap::LayerId Id) {
+	LayerTextures& L = Set.Layers[Id];
 	if (!L.Enabled) return;
 	DirtyRects.clear();
-	TrailMap->CollectDirty(Id, DirtyRects);
+	Set.Map->CollectDirty(Id, DirtyRects);
 	if (DirtyRects.empty()) return;
 	IDirect3DSurface9* Staging = L.StagingSurface[L.NextStaging];
 	L.NextStaging = (L.NextStaging + 1) % kStagingCount;
-	const uint16_t* Data = TrailMap->Data(Id);
+	const uint16_t* Data = Set.Map->Data(Id);
 	for (const GrassTrailMap::Rect& R : DirtyRects) {
 		RECT Region = { R.X0, R.Y0, R.X1, R.Y1 };
 		D3DLOCKED_RECT Locked;
@@ -119,30 +145,52 @@ void Upload(GrassTrailMap::LayerId Id) {
 	}
 }
 
-bool Reaches(GrassTrailMap::LayerId Id, float MinX, float MinY, float MaxX, float MaxY) {
-	const LayerTextures& L = Layers[Id];
-	if (!L.Enabled || !L.HasBounds) return false;
-	const GrassTrailMap::WorldBounds& B = L.Bounds;
+void Upload(TrailSet& Set) {
+	for (int Id = 0; Id < Layer_Count; Id++) Upload(Set, (GrassTrailMap::LayerId)Id);
+}
+
+bool BoxOverlaps(const GrassTrailMap::WorldBounds& B, float MinX, float MinY, float MaxX, float MaxY) {
 	return MaxX >= B.MinX && MinX <= B.MaxX && MaxY >= B.MinY && MinY <= B.MaxY;
+}
+
+// The fine map's live cells cluster around the player, so its single box is tight enough. Far-map
+// actors scatter over the whole draw distance, so a box passing that test is checked row by row.
+bool Reaches(GrassTrailMap::LayerId Id, float MinX, float MinY, float MaxX, float MaxY) {
+	const LayerTextures& FineLayer = Fine.Layers[Id];
+	if (FineLayer.Enabled && FineLayer.HasBounds && BoxOverlaps(FineLayer.Bounds, MinX, MinY, MaxX, MaxY)) return true;
+	const LayerTextures& FarLayer = Far.Layers[Id];
+	if (!FarLayer.Enabled || !FarLayer.HasBounds || !BoxOverlaps(FarLayer.Bounds, MinX, MinY, MaxX, MaxY)) return false;
+	return Far.Map->LiveIn(Id, { MinX, MinY, MaxX, MaxY });
+}
+
+D3DXVECTOR4 WindowConstant(const GrassTrailMap::Map& Map) {
+	return D3DXVECTOR4(Map.OriginX(), Map.OriginY(), Map.WindowSize(), 1.0f / Map.WindowSize());
+}
+
+float FarRadius(float Radius) {
+	return Radius > 0.0f ? (std::max)(Radius, kFarMinStampCells * GrassTrailMap::kFarCellSize) : 0.0f;
 }
 
 }
 
 void Create(IDirect3DDevice9* Device) {
-	if (!TrailMap) TrailMap = new GrassTrailMap::Map();
-	Layers[GrassTrailMap::Layer_Ground].Enabled = CreateLayer(Device, Layers[GrassTrailMap::Layer_Ground], "ground");
-	bool Created = CreateLayer(Device, Layers[GrassTrailMap::Layer_Tall], "tall");
-	if (Created && !SupportsVertexTextures(Device)) {
-		Logger::Log("Grass trail map: vertex texture fetch unsupported, tall-grass bending off");
-		Created = false;
-	}
-	Layers[GrassTrailMap::Layer_Tall].Enabled = Created;
-	Layers[GrassTrailMap::Layer_Shrub].Enabled = Created && CreateLayer(Device, Layers[GrassTrailMap::Layer_Shrub], "shrub");
+	if (!Fine.Map) Fine.Map = new GrassTrailMap::Map(GrassTrailMap::kCellSize, true);
+	if (!Far.Map) Far.Map = new GrassTrailMap::Map(GrassTrailMap::kFarCellSize, false);
+	Fine.Layers[GrassTrailMap::Layer_Ground].Enabled = CreateLayer(Device, Fine.Layers[GrassTrailMap::Layer_Ground], "ground");
+	bool VertexTextures = SupportsVertexTextures(Device);
+	if (!VertexTextures) Logger::Log("Grass trail map: vertex texture fetch unsupported, tall-grass bending off");
+	if (VertexTextures && CreatePair(Device, GrassTrailMap::Layer_Tall, "tall", "far tall"))
+		CreatePair(Device, GrassTrailMap::Layer_Shrub, "shrub", "far shrub");
+	ResetAll();
+	RefreshBounds();
+	LastMs = -1.0;
+	TrailClock = 0.0;
+	HavePlayerPos = false;
 }
 
 void Update(const Stamper* Stampers, int Count, float PlayerX, float PlayerY, const void* Space, Constants& Out) {
 	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_GrassTrail);
-	if (!TrailMap) return;
+	if (!Fine.Map) return;
 
 	if (!Space) {
 		if (LastSpace) {
@@ -171,7 +219,8 @@ void Update(const Stamper* Stampers, int Count, float PlayerX, float PlayerY, co
 	HavePlayerPos = true;
 
 	const SettingsGrassStruct& Settings = TheSettingManager->SettingsGrass;
-	TrailMap->BeginFrame(PlayerX, PlayerY, TrailClock, Settings.CollisionRecoveryTime, Settings.CollisionSpringiness);
+	Fine.Map->BeginFrame(PlayerX, PlayerY, TrailClock, Settings.CollisionRecoveryTime, Settings.CollisionSpringiness);
+	Far.Map->BeginFrame(PlayerX, PlayerY, TrailClock, Settings.CollisionRecoveryTime, Settings.CollisionSpringiness);
 
 	if (LastStamps.size() > kMaxCachedStampers) LastStamps.clear();
 	int StampCount = Settings.CollisionEnabled ? Count : 0;
@@ -183,21 +232,23 @@ void Update(const Stamper* Stampers, int Count, float PlayerX, float PlayerY, co
 			if (Dx * Dx + Dy * Dy < kStampMoveDist * kStampMoveDist && TrailClock - It->second.T < kStampMinInterval) continue;
 		}
 		LastStamps[S.RefId] = { S.X, S.Y, TrailClock };
+		float TallRadius = Settings.CollisionRadius * S.RadiusScale;
 		float ShrubRadius = Settings.TreeCollision ? Settings.TreeCollisionRadius * S.RadiusScale : 0.0f;
-		TrailMap->Stamp({ S.X, S.Y, Settings.CollisionRadius * S.RadiusScale, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius });
+		Fine.Map->Stamp({ S.X, S.Y, TallRadius, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius });
+		Far.Map->Stamp({ S.X, S.Y, FarRadius(TallRadius), 0.0f, FarRadius(ShrubRadius) });
 	}
 
-	Upload(GrassTrailMap::Layer_Tall);
-	Upload(GrassTrailMap::Layer_Ground);
-	Upload(GrassTrailMap::Layer_Shrub);
+	Upload(Fine);
+	Upload(Far);
 	RefreshBounds();
 
-	Out.Window = D3DXVECTOR4(TrailMap->OriginX(), TrailMap->OriginY(), GrassTrailMap::kSize * GrassTrailMap::kCellSize, 1.0f / (GrassTrailMap::kSize * GrassTrailMap::kCellSize));
-	Out.Time = D3DXVECTOR4(TrailMap->NowN(), GrassTrailMap::kTimePeriod, 1.0f / TrailMap->Recovery(), GrassTrailMap::SpringOmega(TrailMap->Springiness()));
+	Out.Window = WindowConstant(*Fine.Map);
+	Out.FarWindow = WindowConstant(*Far.Map);
+	Out.Time = D3DXVECTOR4(Fine.Map->NowN(), GrassTrailMap::kTimePeriod, 1.0f / Fine.Map->Recovery(), GrassTrailMap::SpringOmega(Fine.Map->Springiness()));
 }
 
 void Reset() {
-	if (!TrailMap) return;
+	if (!Fine.Map) return;
 	ResetAll();
 	RefreshBounds();
 	LastMs = -1.0;
@@ -205,11 +256,11 @@ void Reset() {
 	HavePlayerPos = false;
 }
 
-bool TallEnabled() { return Layers[GrassTrailMap::Layer_Tall].Enabled; }
+bool TallEnabled() { return Fine.Layers[GrassTrailMap::Layer_Tall].Enabled; }
 
-bool GroundEnabled() { return Layers[GrassTrailMap::Layer_Ground].Enabled; }
+bool GroundEnabled() { return Fine.Layers[GrassTrailMap::Layer_Ground].Enabled; }
 
-bool ShrubEnabled() { return Layers[GrassTrailMap::Layer_Shrub].Enabled; }
+bool ShrubEnabled() { return Fine.Layers[GrassTrailMap::Layer_Shrub].Enabled; }
 
 bool TallReaches(float MinX, float MinY, float MaxX, float MaxY) { return Reaches(GrassTrailMap::Layer_Tall, MinX, MinY, MaxX, MaxY); }
 
@@ -217,10 +268,14 @@ bool GroundReaches(float MinX, float MinY, float MaxX, float MaxY) { return Reac
 
 bool ShrubReaches(float MinX, float MinY, float MaxX, float MaxY) { return Reaches(GrassTrailMap::Layer_Shrub, MinX, MinY, MaxX, MaxY); }
 
-IDirect3DTexture9* TallTexture() { return TallEnabled() ? Layers[GrassTrailMap::Layer_Tall].Default : NULL; }
+IDirect3DTexture9* TallTexture() { return TallEnabled() ? Fine.Layers[GrassTrailMap::Layer_Tall].Default : NULL; }
 
-IDirect3DTexture9* GroundTexture() { return GroundEnabled() ? Layers[GrassTrailMap::Layer_Ground].Default : NULL; }
+IDirect3DTexture9* GroundTexture() { return GroundEnabled() ? Fine.Layers[GrassTrailMap::Layer_Ground].Default : NULL; }
 
-IDirect3DTexture9* ShrubTexture() { return ShrubEnabled() ? Layers[GrassTrailMap::Layer_Shrub].Default : NULL; }
+IDirect3DTexture9* ShrubTexture() { return ShrubEnabled() ? Fine.Layers[GrassTrailMap::Layer_Shrub].Default : NULL; }
+
+IDirect3DTexture9* FarTallTexture() { return TallEnabled() ? Far.Layers[GrassTrailMap::Layer_Tall].Default : NULL; }
+
+IDirect3DTexture9* FarShrubTexture() { return ShrubEnabled() ? Far.Layers[GrassTrailMap::Layer_Shrub].Default : NULL; }
 
 }

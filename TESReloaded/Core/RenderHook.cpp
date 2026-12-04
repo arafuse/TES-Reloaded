@@ -1443,11 +1443,14 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 #if defined(OBLIVION)
 		// POM shadow side channel: RT1 only under a depth-writing, unblended first pass of the
-		// main scene, or a blended land layer when the target supports blending. Must precede
-		// the mid-scene shadow apply below.
-		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass &&
-			((PixelShader->isPOMShadowWriter && RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE)) ||
-			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable)));
+		// main scene, or a blended land layer when the target supports blending. Actor base passes
+		// share it for their smooth normal, on actor geometry only. Must precede the mid-scene apply.
+		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
+		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
+		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass && PixelShader->ShaderProg &&
+			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
+			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
+			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));
 #endif
 
 		// Apply shadows at the main pass's first near-water draw: every receiver is

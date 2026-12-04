@@ -12,7 +12,7 @@ float4x4 TESR_ShadowCameraToLightTransformNearPrev;
 float4x4 TESR_ShadowCameraToLightTransformFarPrev;
 float4 TESR_ShadowData;
 float4 TESR_ShadowBiasDeferred; // zw = near/far depth bias (normalized)
-float4 TESR_ShadowBiasSkin; // x = actor (skin map) depth bias (normalized)
+float4 TESR_ShadowBiasSkin; // x = actor (skin map) depth bias (normalized); z (terminator width) unused here
 float4 TESR_ShadowSkinBounds; // skin map UV rect holding every caster (xy min, zw max)
 float4 TESR_ShadowFadeData;
 
@@ -74,11 +74,11 @@ float4 Probe(float2 vpos : VPOS) : COLOR0 {
 
 	float visibility = StaticTerm(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar,
 	                              TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
-	                              pos, pos, ShadowSkin, biasNear, biasFar, biasSkin, 1.0f);
+	                              pos, pos, ShadowSkin, biasNear, biasFar, biasSkin, 1.0f, 1.0f);
 	if (TESR_ShadowFadeData.x < 1.0f) {
 		float prevVisibility = StaticTerm(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev,
 		                                  TESR_ShadowCameraToLightTransformNearPrev, TESR_ShadowCameraToLightTransformFarPrev,
-		                                  pos, pos, ShadowSkin, biasNear, biasFar, biasSkin, 1.0f);
+		                                  pos, pos, ShadowSkin, biasNear, biasFar, biasSkin, 1.0f, 1.0f);
 		visibility = lerp(prevVisibility, visibility, TESR_ShadowFadeData.x);
 	}
 	visibility = saturate(visibility);

@@ -39,14 +39,17 @@ public:
 	// prefix alone, deliberately widening to WATERHMAP* as well. Narrowing it to this flag would
 	// change behaviour - see the comment there.
 	bool					isNearWater;
-	/// One of our depth-writing first-pass pixel shaders (PAR, near-land base layer), which output the
-	/// POM shadow side channel on COLOR1.
+	/// A depth-writing first-pass pixel shader (PAR, near-land base layer) whose override outputs the
+	/// POM shadow side channel on COLOR1. By name only: the override is loaded when ShaderProg is set.
 	bool					isPOMShadowWriter;
-	/// One of our alpha-blended pixel shaders (near-land layers) whose COLOR1 side channel is blended
-	/// into TESR_POMDepthBuffer by the draw's own blend state.
+	/// An alpha-blended pixel shader (near-land layers) whose override's COLOR1 side channel is blended
+	/// into TESR_POMDepthBuffer by the draw's own blend state. By name only, like isPOMShadowWriter.
 	bool					isPOMShadowBlender;
 	/// A base-pass actor pixel shader that applies the wet-actors look from TESR_GEOM_Wetness.
 	bool					isWetActor;
+	/// A depth-writing actor base-pass pixel shader whose override outputs the actor's smooth normal on
+	/// COLOR1 (ActorNormal.hlsl). By name only, like isPOMShadowWriter.
+	bool					isActorNormalWriter;
 };
 
 class RenderManager: public NiDX9Renderer {
@@ -64,7 +67,6 @@ public:
 	// Pass 1 renders frustum [M, F] with the depth range untouched; depth is resolved; the depth
 	// buffer is cleared; pass 2 renders frustum [n, M], also untouched, compositing over pass 1.
 	// That is correct because anything inside M is geometrically in front of everything beyond it.
-	// See docs/superpowers/specs/2026-08-08-near-shell-depth-clear-design.md
 	//
 	// ALL state here is static ON PURPOSE. TheRenderManager is the engine's own NiDX9Renderer
 	// reinterpret-cast to RenderManager (Framework/Game.cpp:37), and sizeof(NiDX9Renderer) is 0xB00

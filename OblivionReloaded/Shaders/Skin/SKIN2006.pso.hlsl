@@ -50,17 +50,20 @@ struct VS_OUTPUT {
     float3 Light2Dir : TEXCOORD3_centroid;
     float4 Att1UV : TEXCOORD4;
     float4 Att2UV : TEXCOORD5;
+    float4 ActorNormal : TEXCOORD6;
     float3 CameraDir : TEXCOORD7_centroid;
     float4 texcoord_8 : TEXCOORD8;
 };
 
 struct PS_OUTPUT {
     float4 Color : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 // Code:
 
 #include "../ExtraShaders/Includes/WetActor.hlsl"
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 #include "includes/Skin.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
@@ -114,6 +117,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
 
     OUT.Color.a = r0.w;
     OUT.Color.rgb = Shadow * (r3 + AmbientColor.rgb) * WetLightScale(normSample.a);
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
 
     return OUT;
 };
