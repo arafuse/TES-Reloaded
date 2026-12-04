@@ -136,9 +136,10 @@ NiD3DPixelShader* ShaderIOHook::TrackCreatePixelShader(char* FileName, char* Arg
 	PixelShader->isNearWater = IsNearWaterShader(PixelShader->ShaderName);
 	PixelShader->isWetActor = strstr(WetActorPixelShaders, PixelShader->ShaderName) != NULL;
 	TheShaderManager->LoadShader(PixelShader);
-	PixelShader->isPOMShadowWriter = PixelShader->ShaderProg && strstr(POMShadowPixelShaders, PixelShader->ShaderName) != NULL;
-	PixelShader->isPOMShadowBlender = PixelShader->ShaderProg && strstr(POMShadowBlendPixelShaders, PixelShader->ShaderName) != NULL;
-	PixelShader->isActorNormalWriter = PixelShader->ShaderProg && strstr(ActorNormalPixelShaders, PixelShader->ShaderName) != NULL;
+	// Name only: the menu can load or unload the override later, so the per-draw gate checks ShaderProg.
+	PixelShader->isPOMShadowWriter = strstr(POMShadowPixelShaders, PixelShader->ShaderName) != NULL;
+	PixelShader->isPOMShadowBlender = strstr(POMShadowBlendPixelShaders, PixelShader->ShaderName) != NULL;
+	PixelShader->isActorNormalWriter = strstr(ActorNormalPixelShaders, PixelShader->ShaderName) != NULL;
 	return (NiD3DPixelShader*)PixelShader;
 
 }

@@ -1298,18 +1298,15 @@ ShaderManager::ShaderManager() {
 	EffectTexture->GetSurfaceLevel(0, &EffectSurface);
 	TAATexture->GetSurfaceLevel(0, &TAASurface);
 	PingTexture->GetSurfaceLevel(0, &PingSurface);
-	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM
-	// shadows are just flat. Point shadows read actor normals from it, and the sun apply its actor mark.
-	bool UsePOMDepth = TheSettingManager->SettingsMain.Shaders.POM || TheSettingManager->SettingsMain.Shaders.Terrain ||
-		TheSettingManager->SettingsShadows.Point.Enabled || TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing;
-	if (UsePOMDepth &&
-		SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
+	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM shadows are just flat.
+	// Created even with every consumer off, since the menu can enable them later (see POMDepthNeeded).
+	if (SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
 		POMDepthTexture->GetSurfaceLevel(0, &POMDepthSurface);
 		POMDepthBlendable = CanBlendPOMDepth();
 		if (!POMDepthBlendable) Logger::Log("WARNING: TESR_POMDepthBuffer cannot be blended; terrain shadow relief follows the base layer only.");
 	}
-	else if (UsePOMDepth)
-		Logger::Log("WARNING: TESR_POMDepthBuffer could not be created; POM and terrain shadows stay flat.");
+	else
+		Logger::Log("WARNING: TESR_POMDepthBuffer could not be created; POM and terrain shadows stay flat, actors unmarked.");
 	if (TheSettingManager->SettingsMain.Shaders.Grass) GrassTrail::Create(TheRenderManager->device);
 	UseIntervalUpdate = TheSettingManager->SettingsShadows.Exteriors.UseIntervalUpdate;
 	if (TheSettingManager->SettingsMain.Develop.CompileShaders) {
@@ -3893,12 +3890,22 @@ void ShaderManager::RenderShadowsMidScene() {
 
 }
 
+/// Whether anything writes or reads TESR_POMDepthBuffer this frame: POM and near-land relief, the point
+/// shadows' actor normals and the sun apply's actor mark. Read per frame, as the menu can toggle them.
+bool ShaderManager::POMDepthNeeded() {
+
+	SettingManager* S = TheSettingManager;
+	return S->SettingsMain.Shaders.POM || S->SettingsMain.Shaders.Terrain ||
+		S->SettingsShadows.Point.Enabled || S->SettingsShadows.Exteriors.UsePostProcessing;
+
+}
+
 /// Zeroes TESR_POMDepthBuffer at the start of the main scene, so last frame's PAR pixels cannot match.
-/// A zero geometric depth never matches a real one in the shadow effects.
+/// A zero geometric depth never matches a real one in the shadow effects. Skipped while nothing uses it.
 void ShaderManager::ClearPOMDepth() {
 
 	BindPOMDepth(false);
-	if (POMDepthSurface) TheRenderManager->device->ColorFill(POMDepthSurface, NULL, 0);
+	if (POMDepthSurface && POMDepthNeeded()) TheRenderManager->device->ColorFill(POMDepthSurface, NULL, 0);
 
 }
 

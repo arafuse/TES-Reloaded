@@ -1446,7 +1446,8 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		// main scene, or a blended land layer when the target supports blending. Actor base passes
 		// share it for their smooth normal, on actor geometry only. Must precede the mid-scene apply.
 		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
-		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass &&
+		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
+		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass && PixelShader->ShaderProg &&
 			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
 			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));

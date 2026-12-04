@@ -39,16 +39,16 @@ public:
 	// prefix alone, deliberately widening to WATERHMAP* as well. Narrowing it to this flag would
 	// change behaviour - see the comment there.
 	bool					isNearWater;
-	/// One of our depth-writing first-pass pixel shaders (PAR, near-land base layer), which output the
-	/// POM shadow side channel on COLOR1.
+	/// A depth-writing first-pass pixel shader (PAR, near-land base layer) whose override outputs the
+	/// POM shadow side channel on COLOR1. By name only: the override is loaded when ShaderProg is set.
 	bool					isPOMShadowWriter;
-	/// One of our alpha-blended pixel shaders (near-land layers) whose COLOR1 side channel is blended
-	/// into TESR_POMDepthBuffer by the draw's own blend state.
+	/// An alpha-blended pixel shader (near-land layers) whose override's COLOR1 side channel is blended
+	/// into TESR_POMDepthBuffer by the draw's own blend state. By name only, like isPOMShadowWriter.
 	bool					isPOMShadowBlender;
 	/// A base-pass actor pixel shader that applies the wet-actors look from TESR_GEOM_Wetness.
 	bool					isWetActor;
-	/// One of our depth-writing actor base-pass pixel shaders, which output the actor's smooth normal
-	/// for the point-shadow apply on COLOR1 (ActorNormal.hlsl).
+	/// A depth-writing actor base-pass pixel shader whose override outputs the actor's smooth normal on
+	/// COLOR1 (ActorNormal.hlsl). By name only, like isPOMShadowWriter.
 	bool					isActorNormalWriter;
 };
 
