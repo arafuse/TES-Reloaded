@@ -1449,7 +1449,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass &&
 			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
-			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsPointShadowActorDraw(Geometry))));
+			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));
 #endif
 
 		// Apply shadows at the main pass's first near-water draw: every receiver is

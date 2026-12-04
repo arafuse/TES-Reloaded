@@ -259,6 +259,7 @@ void ShadowManager::PublishShadowBiasConstants(SettingsShadowStruct::ExteriorsSt
 	Sm.ShadowBiasDeferred.z = Ext.deferredConstBias * ScaleNear * WorldToOrthoDepth;
 	Sm.ShadowBiasDeferred.w = Ext.deferredFarConstBias * ScaleFar * WorldToOrthoDepth;
 	Sm.ShadowBiasSkin.x = Ext.deferredSkinConstBias * ScaleSkin * WorldToOrthoDepth;
+	Sm.ShadowBiasSkin.y = Ext.deferredSkinGroundBias * ScaleSkin * WorldToOrthoDepth;
 
 	Sm.ShadowBiasAdaptive.x = Ext.BiasTerminatorWidth;
 	Sm.ShadowBiasAdaptive.y = Ext.BiasMaxSlope;
@@ -1341,6 +1342,7 @@ void ShadowManager::CollectCellGeo(TESObjectCELL* Cell, SettingsShadowStruct::Fo
 		}
 		bool IsActorRef = (TypeID >= TESForm::FormType::kFormType_NPC && TypeID <= TESForm::FormType::kFormType_LeveledCreature);
 		bool IsTreeRef = (TypeID == TESForm::FormType::kFormType_Tree);
+		if (ShadowMapType == MapSkin && IsActorRef) SunActorRoots.insert(Node);
 		CollectExteriorGeo(Node, HasWater, ShadowMapType, IsActorRef, IsTreeRef);
 	}
 }
@@ -1800,6 +1802,7 @@ bool ShadowManager::SunShadowNeeded() {
 //    space by ShadowsExteriors.fx, plus the MapSkin per-frame actor overlay (RenderActorOverlay).
 // Point-light cube shadows are a separate pass (RenderPointShadows, driven from RenderShadowMaps).
 void ShadowManager::RenderExteriorShadows() {
+	SunActorRoots.clear();
 	if (!Player->IsExteriorLike()) return;
 	bool DoOrtho = OrthoNeeded();
 	bool DoSun   = SunShadowNeeded();
@@ -2346,11 +2349,11 @@ void ShadowManager::RebuildPointActorRoots() {
 	if (Player->firstPersonNiNode) PointActorRoots.insert(Player->firstPersonNiNode);
 }
 
-bool ShadowManager::IsPointShadowActorDraw(NiAVObject* Geometry) {
-	if (PointActorRoots.empty()) return false;
+bool ShadowManager::IsActorNormalDraw(NiAVObject* Geometry) {
+	if (PointActorRoots.empty() && SunActorRoots.empty()) return false;
 	NiAVObject* Object = Geometry;
 	for (int Hop = 0; Object && Hop < 32; Hop++, Object = Object->m_parent)
-		if (PointActorRoots.count(Object)) return true;
+		if (PointActorRoots.count(Object) || SunActorRoots.count(Object)) return true;
 	return false;
 }
 

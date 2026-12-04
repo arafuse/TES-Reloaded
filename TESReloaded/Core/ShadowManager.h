@@ -83,9 +83,10 @@ public:
 	void					BuildPointGeoLists(UInt64* Checksums);
 	/// Refills PointActorRoots from this frame's per-slot actor casters plus the player.
 	void					RebuildPointActorRoots();
-	/// Whether a draw's geometry belongs to an actor that a point shadow can reach this frame: walks
-	/// up its parents to a PointActorRoots entry. Main thread, per draw.
-	bool					IsPointShadowActorDraw(NiAVObject* Geometry);
+	/// Whether a draw's geometry belongs to an actor whose base pass should write its smooth normal: one a
+	/// point shadow can reach, or one in this frame's sun skin map. Walks up its parents to a
+	/// PointActorRoots or SunActorRoots entry. Main thread, per draw.
+	bool					IsActorNormalDraw(NiAVObject* Geometry);
 	void					ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Checksums);
 	void					ClassifyRefForPointSlot(RefLightInfo& Info, int Slot, UInt64* Checksums);
 	/// Whether [Point] ActorsEveryFrame forces this occupied slot's cube to rebake this frame: true while
@@ -387,6 +388,10 @@ public:
 	// Root nodes of the actors whose base passes write their smooth normal for the point-shadow apply,
 	// rebuilt every frame. Compared as pointers only, never dereferenced.
 	std::unordered_set<NiAVObject*> PointActorRoots;
+	// Root nodes of the actors in this frame's sun skin map (MapSkin). Their base passes write their
+	// smooth normal too, which marks their pixels for the actor skin bias in the sun apply. Cleared every
+	// RenderExteriorShadows; compared as pointers only, never dereferenced.
+	std::unordered_set<NiAVObject*> SunActorRoots;
 	// Scene point lights gathered each frame for the cube-map passes; pooled (cleared + refilled
 	// by CollectSceneLights) instead of allocating a fresh vector per frame.
 	std::vector<std::pair<int, NiPointLight*>> SceneLights;

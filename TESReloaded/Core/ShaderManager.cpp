@@ -1299,9 +1299,9 @@ ShaderManager::ShaderManager() {
 	TAATexture->GetSurfaceLevel(0, &TAASurface);
 	PingTexture->GetSurfaceLevel(0, &PingSurface);
 	// 64-bit like the FP16 scene target, as D3D9 MRT requires; on failure POM
-	// shadows are just flat. Point shadows also read actor normals from it.
+	// shadows are just flat. Point shadows read actor normals from it, and the sun apply its actor mark.
 	bool UsePOMDepth = TheSettingManager->SettingsMain.Shaders.POM || TheSettingManager->SettingsMain.Shaders.Terrain ||
-		TheSettingManager->SettingsShadows.Point.Enabled;
+		TheSettingManager->SettingsShadows.Point.Enabled || TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing;
 	if (UsePOMDepth &&
 		SUCCEEDED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_G32R32F, D3DPOOL_DEFAULT, &POMDepthTexture, NULL))) {
 		POMDepthTexture->GetSurfaceLevel(0, &POMDepthSurface);
