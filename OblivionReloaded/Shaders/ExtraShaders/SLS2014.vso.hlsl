@@ -18,6 +18,7 @@ row_major float4x4 SkinModelViewProj : register(c1);
 row_major float4x4 TESR_ShadowCameraToLightTransform[2] : register(c34);
 row_major float4x4 TESR_ShadowCameraToLightTransformSkin : register(c120);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c97);
+#include "Includes/ActorNormal.hlsl"
 
 // Registers:
 //
@@ -60,10 +61,10 @@ struct VS_OUTPUT {
     float4 color_0 : COLOR0;
     float4 color_1 : COLOR1;
     float4 position : POSITION;
-    float2 texcoord_0 : TEXCOORD0;
-    float3 texcoord_1 : TEXCOORD1;
-    float3 texcoord_3 : TEXCOORD3;
-    float3 texcoord_4 : TEXCOORD4;
+    float4 texcoord_0 : TEXCOORD0;
+    float4 texcoord_1 : TEXCOORD1;
+    float4 texcoord_3 : TEXCOORD3;
+    float4 texcoord_4 : TEXCOORD4;
 	float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
@@ -179,7 +180,12 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.texcoord_7 = mul(mdl21, TESR_ShadowCameraToLightTransform[1]);
     OUT.texcoord_9 = mul(mdl21, TESR_ShadowCameraToLightTransformSkin);
     OUT.texcoord_8 = mul(mdl21, TESR_InvViewProjectionTransform);
-    OUT.texcoord_4 = mul(float3x3(r1.xyz, r5.xyz, q33.xyz), normalize(EyePosition.xyz - r0.xyz));
+    OUT.texcoord_4.xyz = mul(float3x3(r1.xyz, r5.xyz, q33.xyz), normalize(EyePosition.xyz - r0.xyz));
+    float4 actorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(q33.xyz, 0)), TESR_InvViewProjectionTransform).xyz, mdl21.w);
+    OUT.texcoord_1.w = actorNormal.x;
+    OUT.texcoord_3.w = actorNormal.y;
+    OUT.texcoord_4.w = actorNormal.z;
+    OUT.texcoord_0.zw = float2(actorNormal.w, 0.0f);
 
     return OUT;
 };
