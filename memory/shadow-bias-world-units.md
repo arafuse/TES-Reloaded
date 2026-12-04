@@ -29,8 +29,20 @@ texels is play-tested. Don't fold it back into the near bias.
 receiver takes the FLAT `deferredSkinGroundBias` (shipped 1 texel, no slope multiplier) →
 `TESR_ShadowBiasSkin.y`. The ground is not in the skin map, so it cannot self-shadow there, and the
 actor bias × (1 + slope) — up to ~80 units at low sun — detached actor shadows from their feet.
-Unmarked actors that ARE in the skin map (creatures, horses) facet under the ground bias; hair is
-unmarked but play-tested clean. Legacy path (`AdaptiveBias = 0`) and `ShadowProbe.fx` keep one bias.
+Unmarked actor parts that ARE in the skin map (blended manes, tails, hair) take the ground bias; hair
+play-tested clean. Legacy path (`AdaptiveBias = 0`) and `ShadowProbe.fx` keep one bias.
+
+**Marked pixels use their smooth normal** (decoded mark): the skin slope comes from it, and over
+`deferredSkinTerminatorWidth` (N.L band, default 0.3, 0 = off) → `TESR_ShadowBiasSkin.z`,
+`facing = smoothstep(0, w, ndlSmooth)` darkens the sun-away side while the skin-map term fades by the
+same ramp (`skinWeight` through StaticTerm → GetLightAmountSkin; the probe passes 1 and compiles
+byte-identical because the fade is behind `if (weight < 1)`). Why: the skin map holds the FACETED mesh,
+so at a low sun a triangle tilted slightly away from the sun is truly behind the front surface and
+shadows whole, while the engine lights it smoothly: opaque black triangles. Bias alone needed ~32
+texels and then lost all self-shadowing; with the ramp, 4 texels play-tested excellent (arm on torso
+kept). The ramp is skipped when ShadowLightDir is zero (moonless night, see SunUpThreshold), else every
+marked actor went to darkness. Inside the band actors darken slightly before the engine's N.L does
+(split ramp `facing = smoothstep(-w, 0, ndl)` is the fix if that ever reads too dark).
 
 There is deliberately no MapFar "fully inside near frustum" exclusion: it would test
 far-anchor-relative centers against near-anchor-relative planes, and the two cached maps re-anchor

@@ -11,7 +11,8 @@ FillLightAt, facing skip) by the flat N stepped the shadow at every triangle edg
 moved the facets. Actor pixels now use the normal their base pass wrote.
 
 **Second consumer, the sun apply** (`ShadowsExteriors.fx`): a pixel carrying the mark takes the
-actor skin bias, every other pixel the flat ground bias — see [[shadow-bias-world-units]].
+actor skin bias with a slope and terminator ramp from the decoded smooth normal, every other pixel the
+flat ground bias — see [[shadow-bias-world-units]].
 `SUN_SHADOW_DEBUG 1` tints marked pixels green (0 is byte-identical to no debug code).
 
 **Encoding** (`ExtraShaders/Includes/ActorNormal.hlsl`): `TESR_POMDepthBuffer` (G32R32F, RT1)
@@ -29,15 +30,19 @@ The sun pass and `reliefDepth` only take `y > 0` as relief.
   SkinVanillaDialog) ← VS SKIN2006 / SKIN2007. These VS use all 11 outputs, so the normal is PACKED
   into the spare `.w` of the three float3 direction outputs (SLS: T1/T2/T3; Skin: T1/T2/T5;
   SkinVanilla: T1/T2/T6) and clip.w into `TEXCOORD0.z` (`.w` = 0). No register moves.
+- Creatures and horses: `SLS2018` (ExtraShaders + ExtraShadersDialog) ← VS `SLS2013` rigid / `SLS2014`
+  skinned, `SLS2019` (eyes) ← VS SLS2013. SLS2014 uses all 11 outputs and SLS2013 feeds the same PS,
+  so BOTH pack: T1/T3/T4 `.w` + `TEXCOORD0.z`.
 - Interior multipass: `SLS2031` ← VS SLS2023 / SLS2024, `SKIN2006` ← VS SKIN2012 / SKIN2013: `TEXCOORD6`.
 - World normal in a VS: `mul(mul(ModelViewProj or SkinModelViewProj, float4(n, 0)), InvViewProj).xyz`.
 
-**Not covered (unmarked, flat-normal fallback, ground bias in the sun apply):** creatures and horses
-(`SLS2018`/`SLS2019` ← VS SLS2013/2014; SLS2014 has no free output → needs the `.w` packing), which
-facet in the sun; hair (`SM3006` → `SM3LL013`, BLENDED, cannot write — play-tested: no acne);
+**Not covered (unmarked, flat-normal fallback, ground bias in the sun apply):** hair (`SM3006` →
+`SM3LL013`) and horse manes, forelocks and tails (`SM3005/3007` → `SM3LL011`), all BLENDED, cannot
+write (play-tested: no acne);
 SLS2013/2032 glow, SLS2005-PS and other actor passes. **Not every VS feeding a writer emits the mark:**
-`STB2005` (SpeedTree branches) feeds `SLS2003.pso` without TEXCOORD2; harmless because tree draws are
-batched and never under an actor root, and the depth match rejects undefined input.
+`STB2005` (SpeedTree branches) feeds `SLS2003.pso` without TEXCOORD2, and `STB2009` feeds `SLS2018.pso`
+without the packing; harmless because tree draws are batched and never under an actor root, and the
+depth match rejects undefined input. Statics drawn with SLS2003/SLS2018 stay unmarked by the gate.
 `[ShaderPairs]` only flags OR↔stock mismatches, never an OR VS missing a semantic its OR PS reads.
 
 **vs_3_0 has 11 `o#` registers, not 12** (fxc X5622; 12 only when `psize` is declared). Position and

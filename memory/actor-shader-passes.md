@@ -9,7 +9,7 @@ Captured with the `[ActorDraws]` diagnostic (Develop.LogShaders key, RenderHook.
 
 **Pass order per actor part (main scene), each pass a separate draw:**
 - Base (opaque): PS `SLS2003` (VS SLS2003 rigid / SLS2005 skinned; also SpeedTree branches via VS STB2005), `SLS2012`/`SLS2013` (VS 2009/2010, when point lights touch it), `SLS2018`/`SLS2019` (VS 2013/2014: horses, most creatures, creature eyes, the player's mouth/teeth), exposed skin `SKIN2001` (VS SKIN2002 rigid / SKIN2003 skinned) / `SKIN2003` (point-lit).
-- Hair (re-captured 2026-12-04, daylight Corinthe): VS `SM3006` → PS `SM3LL013`, ALPHA-BLENDED (SRCALPHA/INVSRCALPHA). Tongue `SM3004/3005` → `SM3LL011`, blended. `SM3LL001`/`SM3LL003` with `SM3000` drew statics in that capture; the earlier hair attribution to them was wrong.
+- Hair (re-captured 2026-12-04, daylight Corinthe): VS `SM3006` → PS `SM3LL013`, ALPHA-BLENDED (SRCALPHA/INVSRCALPHA). Tongue `SM3004/3005` → `SM3LL011`, blended. Horse mane/forelock (`SM3005`) and tail (`SM3007`) → `SM3LL011`, blended. `SM3LL001`/`SM3LL003` with `SM3000` drew statics in that capture; the earlier hair attribution to them was wrong.
 - Sun specular, additive: VS SLS2033/2034 → PS `SLS2039` (OR). Stock math: `pow(N·H, Toggles.z) * normalAlpha * PSLightColor[0]` × shadow. Point-light spec is `SLS2041` (stock, attenuation map).
 - Rim/fill, additive, EVERY actor at every distance: VS SLS2071/2072 → stock `SLS2075` (hair: SM3028/29 → SM3035/36). Not lighting from lights; leave alone.
 - Others: `SLS2043` = env-cube reflection (env-mapped parts only); `SLS1030`/`SLS1031` = vertex-color output passes.
