@@ -176,6 +176,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	if (sunMapsLive) {
 		float fogCoeff = (saturate((distance(world_pos, TESR_CameraPosition.xyz) - ((TESR_FogData.y - 2000))) / 1000)) + 1.0f;
 		float3 raw = getRawNormal(IN.UVCoord);
+		// Marked actor pixels carry the smooth normal the engine lights them with (ActorNormal.hlsl).
+		float3 actorN;
+		bool actor = DecodeActorNormal(pom, geometricDepth, actorN);
 
 		float4 posNear;
 		float4 posFar;
@@ -210,8 +213,6 @@ float4 Shadow(VSOUT IN) : COLOR0{
 			// other receiver takes the flat ground bias and the shadow meets the feet.
 			// Marked actors use their smooth normal: the slope stops stepping at triangle edges, and their
 			// sun-away side darkens along the engine's smooth terminator instead of the faceted skin map's.
-			float3 actorN;
-			bool actor = DecodeActorNormal(pom, geometricDepth, actorN);
 			biasSkin = TESR_ShadowBiasSkin.y;
 			if (actor) {
 				float ndlS = dot(actorN, toSun);
@@ -273,7 +274,7 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		// keep theirs: (sun * base + points) / (base + points). Without point light this is just sun.
 		[branch]
 		if (sun < 1.0f && TESR_ShadowBaseLight.z > 0.0f) {
-			float3 N = (dot(raw, camera_vector) > 0.0f) ? -raw : raw;
+			float3 N = actor ? actorN : ((dot(raw, camera_vector) > 0.0f) ? -raw : raw);
 			float base = BaseLightAt(N);
 			float points = SlotLightAt(camera_vector, N) + FillLightAt(camera_vector, N);
 			sun = lerp(sun, 1.0f, points / max(base + points, 0.0001f));
