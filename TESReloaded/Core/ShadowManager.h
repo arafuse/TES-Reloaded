@@ -242,7 +242,7 @@ public:
 
 	// Cached directional regions (MapNear, MapFar). The static depth in each map is baked in
 	// world space around a snapped anchor and reused across frames; only the per-frame sample
-	// matrix (below) follows the camera. See Task 7/8/9.
+	// matrix (below) follows the camera.
 	struct CachedRegion {
 		D3DXMATRIX  BakedViewProj;   // world->light-clip used at last bake; apply samples via this
 		D3DXVECTOR3 AnchorPos;       // snapped world center the map was baked around
