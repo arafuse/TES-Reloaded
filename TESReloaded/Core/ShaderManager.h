@@ -587,7 +587,7 @@ public:
 	D3DXVECTOR3				AOTemporalLastCamera;	///< Camera position at the last temporal run
 	IDirect3DTexture9*		PingTexture;   // multi-pass ping-pong scratch (avoids per-pass blits)
 	IDirect3DSurface9*		PingSurface;
-	IDirect3DTexture9*		POMDepthTexture;	///< TESR_POMDepthBuffer: G32R32F (geometric, relief) view depth from PAR and near-land passes; NULL if POM and Terrain are off
+	IDirect3DTexture9*		POMDepthTexture;	///< TESR_POMDepthBuffer: G32R32F (geometric depth, relief depth or actor normal) from PAR, near-land and actor base passes; NULL unless POM, Terrain, point shadows or sun shadows are on at startup
 	IDirect3DSurface9*		POMDepthSurface;
 	bool					POMDepthBound;		///< POMDepthSurface is currently render target 1
 	bool					POMDepthBlendable;	///< The device can alpha-blend into POMDepthSurface as render target 1 (near-land layers)

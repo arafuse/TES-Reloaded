@@ -17,8 +17,8 @@ float4 ShadowProjTransform : register(c33);
 row_major float4x4 SkinModelViewProj : register(c1);
 row_major float4x4 TESR_ShadowCameraToLightTransform[2] : register(c34);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c97);
-#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 row_major float4x4 TESR_ShadowCameraToLightTransformSkin : register(c101);
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 //
 //
 // Registers:
