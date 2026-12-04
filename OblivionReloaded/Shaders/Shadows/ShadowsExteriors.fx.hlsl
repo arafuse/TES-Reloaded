@@ -218,7 +218,8 @@ float4 Shadow(VSOUT IN) : COLOR0{
 				float ndlSafeS = max(abs(ndlS), 0.05f);
 				float slopeS = min(sqrt(saturate(1.0f - ndlSafeS * ndlSafeS)) / ndlSafeS, TESR_ShadowBiasAdaptive.y);
 				biasSkin = TESR_ShadowBiasSkin.x * (1.0f + slopeS);
-				if (TESR_ShadowBiasSkin.z > 0.0f) {
+				// A moonless night publishes a zero light direction (Shadows.ini SunUpThreshold): no ramp then.
+				if (TESR_ShadowBiasSkin.z > 0.0f && dot(toSun, toSun) > 0.5f) {
 					facing = smoothstep(0.0f, TESR_ShadowBiasSkin.z, ndlS);
 					skinWeight = facing;
 				}
