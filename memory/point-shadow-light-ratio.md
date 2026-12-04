@@ -29,7 +29,8 @@ therefore an exact ratio and albedo cancels. Brightness only: luma throughout, s
   w = radius). Slot lights are excluded by `PointLightSlot::ShadedLight`, an identity token that survives
   eviction (eviction leaves RetiringLight NULL on purpose). With point shadows off, every light is a fill.
 - N is the depth-reconstructed geometric normal (flat per triangle), except on actor pixels whose base
-  pass wrote its smooth normal ([[actor-normal-side-channel]]); without that, the weighting facets on
+  pass wrote its smooth normal ([[actor-normal-side-channel]]), in BOTH applies (the sun apply's share of
+  point light too, decoded once with its skin bias); without that, the weighting facets on
   curved meshes. Point-pass pixels facing away from a light skip its cube PCF
 
 **Ambient source:** with `Develop.ProfileFrame` on, each cell logs `[ShadowProfile] point base light:`.
