@@ -51,15 +51,19 @@ struct VS_OUTPUT {
     float4 ShadowUV2 : TEXCOORD9;
     float3 Color : COLOR0;
     float4 Fog : COLOR1;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 struct PS_OUTPUT {
     float4 Color : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 // Code:
 
 #include "includes/Skin.hlsl"
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
     PS_OUTPUT OUT;
@@ -104,6 +108,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     q10 = (Toggles.y <= 0.0 ? q9 : ((IN.Fog.a * (IN.Fog.rgb - q9)) + q9));
     OUT.Color.a = r0.w * AmbientColor.a;
     OUT.Color.rgb = q10;
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
 
     return OUT;
 };

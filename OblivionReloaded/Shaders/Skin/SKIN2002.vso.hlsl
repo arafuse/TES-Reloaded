@@ -16,6 +16,7 @@ float4 ShadowProjData : register(c32);
 float4 ShadowProjTransform : register(c33);
 row_major float4x4 TESR_ShadowCameraToLightTransform[2] : register(c34);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c97);
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 row_major float4x4 TESR_ShadowCameraToLightTransformSkin : register(c101);
 //
 //
@@ -64,6 +65,7 @@ struct VS_OUTPUT {
     //float4 ShadowUV1 : TEXCOORD7;
     float4 InvPos : TEXCOORD8;
     float4 ShadowUV2 : TEXCOORD9;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 // Code:
@@ -84,6 +86,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.ShadowUV0 = mul(mdl9, TESR_ShadowCameraToLightTransform[0]);
     OUT.ShadowUV2 = mul(mdl9, TESR_ShadowCameraToLightTransformSkin);
     OUT.InvPos = mul(mdl9, TESR_InvViewProjectionTransform);
+    OUT.ActorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.normal.xyz, 0)), TESR_InvViewProjectionTransform).xyz, mdl9.w);
     return OUT;
 };
 

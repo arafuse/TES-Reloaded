@@ -47,14 +47,18 @@ struct VS_OUTPUT {
     float4 texcoord_8 : TEXCOORD8; //Inverse Position
     float3 color_0 : COLOR0;
     float4 color_1 : COLOR1;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 // Code:
 
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
     PS_OUTPUT OUT;
@@ -109,6 +113,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.color_0.a = r0.w * AmbientColor.a;
     // partial precision
     OUT.color_0.rgb = q10.xyz;
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
     // partial precision
 
     return OUT;
