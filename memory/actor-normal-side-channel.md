@@ -46,10 +46,10 @@ dropped), so check the compiled `dcl_` lines, not the struct.
 
 **Per-draw gate** (RenderHook `TrackSetupShaderPrograms`): RT1 is bound for a writer only in the main
 scene, on an opaque first pass (ZWrite on, no blend), and when `ShadowManager::IsActorNormalDraw` finds
-the geometry's `m_parent` chain (≤32 hops) reaching `PointActorRoots` (`CubeMapActorMap[0..3]` ∪ the
-player's third- and first-person nodes, rebuilt every `RenderPointShadows`) or `SunActorRoots` (every
-actor ref root collected into MapSkin, cleared first thing in `RenderExteriorShadows`). An actor near
-the skin map's edge drops in and out of `SunActorRoots` as the camera moves — harmless, it then has no
+the geometry's `m_parent` chain (≤32 hops) reaching `ActorNormalRoots`: one set, cleared at the start
+of `RenderShadowMaps`, filled with every actor ref root collected into MapSkin (sun) and then by
+`AddPointActorRoots` (`CubeMapActorMap[0..3]` ∪ the player's third- and first-person nodes). An actor
+near the skin map's edge drops in and out of the set as the camera moves — harmless, it then has no
 skin shadow. Rigid statics also draw with `SLS2003`, so the walk runs on roughly half the main-pass
 draws (cost unmeasured). The buffer exists when POM, Terrain, `[Point] Enabled` or
 `[Exteriors] UsePostProcessing` is on (checked at startup only).
