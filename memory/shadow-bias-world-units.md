@@ -25,6 +25,13 @@ lookup. Actors are only in MapSkin (static bakes skip them). With the 1-texel ne
 texels wide self-shadow along triangle edges near the shadow line, faceting their smooth shading; 8
 texels is play-tested. Don't fold it back into the near bias.
 
+**It applies only to pixels carrying the actor mark** ([[actor-normal-side-channel]]); every other
+receiver takes the FLAT `deferredSkinGroundBias` (shipped 1 texel, no slope multiplier) →
+`TESR_ShadowBiasSkin.y`. The ground is not in the skin map, so it cannot self-shadow there, and the
+actor bias × (1 + slope) — up to ~80 units at low sun — detached actor shadows from their feet.
+Unmarked actors that ARE in the skin map (creatures, horses) facet under the ground bias; hair is
+unmarked but play-tested clean. Legacy path (`AdaptiveBias = 0`) and `ShadowProbe.fx` keep one bias.
+
 There is deliberately no MapFar "fully inside near frustum" exclusion: it would test
 far-anchor-relative centers against near-anchor-relative planes, and the two cached maps re-anchor
 independently, so far bakes lose casters that receivers later need. Culling is a single
