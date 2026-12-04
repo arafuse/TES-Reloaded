@@ -6,6 +6,10 @@
 // compiled effect that still outputs colour), so keep it declared.
 bool ShadowOutputsFactor = true;
 
+// Debug view, 0 = off. 1 = tint green every pixel carrying the actor normal mark (ActorNormal.hlsl),
+// i.e. the pixels that take the actor skin bias instead of the ground one.
+#define SUN_SHADOW_DEBUG 0
+
 float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4x4 TESR_ProjectionTransform;
@@ -263,6 +267,10 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 		color.rgb *= sun;
 	}
+#if SUN_SHADOW_DEBUG == 1
+	float3 debugN;
+	if (DecodeActorNormal(pom, geometricDepth, debugN)) color *= float3(0.3f, 1.0f, 0.3f);
+#endif
 	return float4(color, 1.0f);
 
 }
