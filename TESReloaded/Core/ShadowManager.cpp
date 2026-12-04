@@ -1342,7 +1342,7 @@ void ShadowManager::CollectCellGeo(TESObjectCELL* Cell, SettingsShadowStruct::Fo
 		}
 		bool IsActorRef = (TypeID >= TESForm::FormType::kFormType_NPC && TypeID <= TESForm::FormType::kFormType_LeveledCreature);
 		bool IsTreeRef = (TypeID == TESForm::FormType::kFormType_Tree);
-		if (ShadowMapType == MapSkin && IsActorRef) SunActorRoots.insert(Node);
+		if (ShadowMapType == MapSkin && IsActorRef) ActorNormalRoots.insert(Node);
 		CollectExteriorGeo(Node, HasWater, ShadowMapType, IsActorRef, IsTreeRef);
 	}
 }
@@ -1802,7 +1802,6 @@ bool ShadowManager::SunShadowNeeded() {
 //    space by ShadowsExteriors.fx, plus the MapSkin per-frame actor overlay (RenderActorOverlay).
 // Point-light cube shadows are a separate pass (RenderPointShadows, driven from RenderShadowMaps).
 void ShadowManager::RenderExteriorShadows() {
-	SunActorRoots.clear();
 	if (!Player->IsExteriorLike()) return;
 	bool DoOrtho = OrthoNeeded();
 	bool DoSun   = SunShadowNeeded();
@@ -2341,19 +2340,18 @@ void ShadowManager::BuildPointGeoLists(UInt64* Checksums) {
 
 // Retiring slots are not classified, so actors under only a fading shadow fall back to the depth-rebuilt
 // normal for that fade.
-void ShadowManager::RebuildPointActorRoots() {
-	PointActorRoots.clear();
+void ShadowManager::AddPointActorRoots() {
 	for (int s = 0; s < PointLightMax; s++)
-		for (NiNode* Root : CubeMapActorMap[s]) PointActorRoots.insert(Root);
-	if (NiNode* Node = Player->GetNode()) PointActorRoots.insert(Node);
-	if (Player->firstPersonNiNode) PointActorRoots.insert(Player->firstPersonNiNode);
+		for (NiNode* Root : CubeMapActorMap[s]) ActorNormalRoots.insert(Root);
+	if (NiNode* Node = Player->GetNode()) ActorNormalRoots.insert(Node);
+	if (Player->firstPersonNiNode) ActorNormalRoots.insert(Player->firstPersonNiNode);
 }
 
 bool ShadowManager::IsActorNormalDraw(NiAVObject* Geometry) {
-	if (PointActorRoots.empty() && SunActorRoots.empty()) return false;
+	if (ActorNormalRoots.empty()) return false;
 	NiAVObject* Object = Geometry;
 	for (int Hop = 0; Object && Hop < 32; Hop++, Object = Object->m_parent)
-		if (PointActorRoots.count(Object) || SunActorRoots.count(Object)) return true;
+		if (ActorNormalRoots.count(Object)) return true;
 	return false;
 }
 
@@ -2590,7 +2588,6 @@ void ShadowManager::BakePointCube(int Slot) {
 void ShadowManager::RenderPointShadows() {
 	PointSlotsActive = 0;
 	PointSlotsShaded = 0;
-	PointActorRoots.clear();
 	if (!PointShadowsNeeded()) {
 		// Publish zeroed slots so nothing keeps shadowing after disabling. Kill
 		// fades outright: with no apply running, a retiring slot would never free.
@@ -2651,7 +2648,7 @@ void ShadowManager::RenderPointShadows() {
 	{
 		ScopeTimer profileClassify(Phase_PointClassify);
 		BuildPointGeoLists(Checksums);
-		RebuildPointActorRoots();
+		AddPointActorRoots();
 	}
 
 	{
@@ -2671,6 +2668,8 @@ void ShadowManager::RenderPointShadows() {
 
 void ShadowManager::RenderShadowMaps() {
 	Global->RenderShadowMaps(); //Window reflections seem to be rendered here
+	// Refilled below by the sun skin map and the point-shadow slots, before the main pass reads it.
+	ActorNormalRoots.clear();
 	static bool OcclusionFlagsLogged = false;
 	if (!OcclusionFlagsLogged && OcclusionCullFlagsHeld()) {
 		OcclusionFlagsLogged = true;

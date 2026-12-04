@@ -81,11 +81,11 @@ public:
 	/// Publishes the ambient, directional and unslotted scene light the point-shadow apply divides by.
 	void					PublishPointBaseLight();
 	void					BuildPointGeoLists(UInt64* Checksums);
-	/// Refills PointActorRoots from this frame's per-slot actor casters plus the player.
-	void					RebuildPointActorRoots();
+	/// Adds this frame's per-slot point-shadow actor casters plus the player to ActorNormalRoots.
+	void					AddPointActorRoots();
 	/// Whether a draw's geometry belongs to an actor whose base pass should write its smooth normal: one a
-	/// point shadow can reach, or one in this frame's sun skin map. Walks up its parents to a
-	/// PointActorRoots or SunActorRoots entry. Main thread, per draw.
+	/// point shadow can reach, or one in this frame's sun skin map. Walks up its parents to
+	/// an ActorNormalRoots entry. Main thread, per draw.
 	bool					IsActorNormalDraw(NiAVObject* Geometry);
 	void					ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Checksums);
 	void					ClassifyRefForPointSlot(RefLightInfo& Info, int Slot, UInt64* Checksums);
@@ -385,13 +385,11 @@ public:
 	// instead of allocating fresh std::map<int, std::vector> containers every frame.
 	std::vector<NiNode*>	CubeMapRefMap[PointLightMax];
 	std::vector<NiNode*>	CubeMapActorMap[PointLightMax];
-	// Root nodes of the actors whose base passes write their smooth normal for the point-shadow apply,
-	// rebuilt every frame. Compared as pointers only, never dereferenced.
-	std::unordered_set<NiAVObject*> PointActorRoots;
-	// Root nodes of the actors in this frame's sun skin map (MapSkin). Their base passes write their
-	// smooth normal too, which marks their pixels for the actor skin bias in the sun apply. Cleared every
-	// RenderExteriorShadows; compared as pointers only, never dereferenced.
-	std::unordered_set<NiAVObject*> SunActorRoots;
+	// Root nodes of the actors whose base passes write their smooth normal: every actor in this frame's
+	// sun skin map (MapSkin), for the sun apply's actor mark, plus the point-shadow slots' actor casters
+	// and the player, for the point apply. One set so the per-draw gate does one lookup per hop. Cleared
+	// at the start of RenderShadowMaps; compared as pointers only, never dereferenced.
+	std::unordered_set<NiAVObject*> ActorNormalRoots;
 	// Scene point lights gathered each frame for the cube-map passes; pooled (cleared + refilled
 	// by CollectSceneLights) instead of allocating a fresh vector per frame.
 	std::vector<std::pair<int, NiPointLight*>> SceneLights;
