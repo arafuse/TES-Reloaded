@@ -260,6 +260,7 @@ void ShadowManager::PublishShadowBiasConstants(SettingsShadowStruct::ExteriorsSt
 	Sm.ShadowBiasDeferred.w = Ext.deferredFarConstBias * ScaleFar * WorldToOrthoDepth;
 	Sm.ShadowBiasSkin.x = Ext.deferredSkinConstBias * ScaleSkin * WorldToOrthoDepth;
 	Sm.ShadowBiasSkin.y = Ext.deferredSkinGroundBias * ScaleSkin * WorldToOrthoDepth;
+	Sm.ShadowBiasSkin.z = Ext.deferredSkinTerminatorWidth;
 
 	Sm.ShadowBiasAdaptive.x = Ext.BiasTerminatorWidth;
 	Sm.ShadowBiasAdaptive.y = Ext.BiasMaxSlope;

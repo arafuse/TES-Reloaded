@@ -1379,6 +1379,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Exteriors.deferredSkinConstBias = value[0] ? atof(value) : SettingsShadows.Exteriors.deferredConstBias;
 	GetPrivateProfileStringA("Exteriors", "deferredSkinGroundBias", "1.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.deferredSkinGroundBias = atof(value);
+	GetPrivateProfileStringA("Exteriors", "deferredSkinTerminatorWidth", "0.3", value, SettingStringBuffer, Filename);
+	SettingsShadows.Exteriors.deferredSkinTerminatorWidth = atof(value);
 	// Defaults off so a Shadows.ini predating AdaptiveBias keeps the legacy bias
 	// math; the shipped INI enables it.
 	SettingsShadows.Exteriors.AdaptiveBias = GetPrivateProfileIntA("Exteriors", "AdaptiveBias", 0, Filename);
@@ -1754,6 +1756,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Exteriors", "deferredFarConstBias", ToString(SettingsShadows.Exteriors.deferredFarConstBias).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "deferredSkinConstBias", ToString(SettingsShadows.Exteriors.deferredSkinConstBias).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "deferredSkinGroundBias", ToString(SettingsShadows.Exteriors.deferredSkinGroundBias).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "deferredSkinTerminatorWidth", ToString(SettingsShadows.Exteriors.deferredSkinTerminatorWidth).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "AdaptiveBias", ToString(SettingsShadows.Exteriors.AdaptiveBias).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "BiasTerminatorWidth", ToString(SettingsShadows.Exteriors.BiasTerminatorWidth).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "BiasMaxSlope", ToString(SettingsShadows.Exteriors.BiasMaxSlope).c_str(), Filename);
@@ -2458,6 +2461,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["deferredFarConstBias"] = SettingsShadows.Exteriors.deferredFarConstBias;
 				Settings["deferredSkinConstBias"] = SettingsShadows.Exteriors.deferredSkinConstBias;
 				Settings["deferredSkinGroundBias"] = SettingsShadows.Exteriors.deferredSkinGroundBias;
+				Settings["deferredSkinTerminatorWidth"] = SettingsShadows.Exteriors.deferredSkinTerminatorWidth;
 				Settings["AdaptiveBias"] = SettingsShadows.Exteriors.AdaptiveBias;
 				Settings["BiasTerminatorWidth"] = SettingsShadows.Exteriors.BiasTerminatorWidth;
 				Settings["BiasMaxSlope"] = SettingsShadows.Exteriors.BiasMaxSlope;
@@ -3299,6 +3303,9 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				}
 				else if (!strcmp(Setting, "deferredSkinGroundBias")) {
 					SettingsShadows.Exteriors.deferredSkinGroundBias = Value;
+				}
+				else if (!strcmp(Setting, "deferredSkinTerminatorWidth")) {
+					SettingsShadows.Exteriors.deferredSkinTerminatorWidth = Value;
 				}
 				else if (!strcmp(Setting, "AdaptiveBias")) {
 					SettingsShadows.Exteriors.AdaptiveBias = Value;

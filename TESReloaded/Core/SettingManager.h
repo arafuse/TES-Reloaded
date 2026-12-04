@@ -382,6 +382,7 @@ struct SettingsShadowStruct {
 		float				deferredFarConstBias;
 		float				deferredSkinConstBias;	// actor (skin map) depth bias; falls back to deferredConstBias
 		float				deferredSkinGroundBias;	// flat skin map depth bias for receivers that are not marked actors
+		float				deferredSkinTerminatorWidth;	// N.L band over which marked actors darken along their smooth normal; 0 = off
 		bool				AdaptiveBias;			// 0 = legacy bias math (see Shadows.ini)
 		float				BiasTerminatorWidth;	// smoothstep upper bound on N.L
 		float				BiasMaxSlope;			// clamp on the slope-scaled bias multiplier

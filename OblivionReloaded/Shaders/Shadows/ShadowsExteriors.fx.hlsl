@@ -29,7 +29,7 @@ float4 TESR_ShadowBiasDeferred; // adaptive: xy = near/far normal offset (world)
 // below uses it to switch itself off when the maps are frozen. If nothing ever publishes it, 0 makes
 // the ramp disable itself -- the safe failure mode.
 float4 TESR_ShadowBiasAdaptive; // x = terminator width, y = max slope clamp, z = adaptive enable, w = sun active (0/1)
-float4 TESR_ShadowBiasSkin; // skin map depth bias (normalized), adaptive path only: x = marked actor pixels, y = everything else (flat)
+float4 TESR_ShadowBiasSkin; // adaptive path only: skin map depth bias (normalized) x = marked actor pixels, y = everything else (flat); z = marked actors' smooth terminator N.L width, 0 = off
 float4 TESR_ShadowSkinBounds; // skin map UV rect holding every caster (xy min, zw max)
 // x = static-map crossfade progress: 0 = fully on the previous bake, 1 = fully on the current one.
 // 1 is the steady state and the value this shader branches on to skip the previous map set entirely.
@@ -182,6 +182,7 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		float biasNear;
 		float biasFar;
 		float biasSkin;
+		float skinWeight = 1.0f;
 		float facing;
 
 		if (TESR_ShadowBiasAdaptive.z > 0.5f) {
@@ -207,9 +208,21 @@ float4 Shadow(VSOUT IN) : COLOR0{
 			biasFar = TESR_ShadowBiasDeferred.w * (1.0f + slope);
 			// Only actors are in the skin map, so only actor pixels can shadow themselves in it; every
 			// other receiver takes the flat ground bias and the shadow meets the feet.
+			// Marked actors use their smooth normal: the slope stops stepping at triangle edges, and their
+			// sun-away side darkens along the engine's smooth terminator instead of the faceted skin map's.
 			float3 actorN;
 			bool actor = DecodeActorNormal(pom, geometricDepth, actorN);
-			biasSkin = actor ? TESR_ShadowBiasSkin.x * (1.0f + slope) : TESR_ShadowBiasSkin.y;
+			biasSkin = TESR_ShadowBiasSkin.y;
+			if (actor) {
+				float ndlS = dot(actorN, toSun);
+				float ndlSafeS = max(abs(ndlS), 0.05f);
+				float slopeS = min(sqrt(saturate(1.0f - ndlSafeS * ndlSafeS)) / ndlSafeS, TESR_ShadowBiasAdaptive.y);
+				biasSkin = TESR_ShadowBiasSkin.x * (1.0f + slopeS);
+				if (TESR_ShadowBiasSkin.z > 0.0f) {
+					facing = smoothstep(0.0f, TESR_ShadowBiasSkin.z, ndlS);
+					skinWeight = facing;
+				}
+			}
 
 			// World-space normal offset, growing with tilt, applied before the transforms.
 			// TESR_ShadowBiasDeferred.xy arrive pre-scaled to world units per cascade.
@@ -242,14 +255,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 		float Shadow = StaticTerm(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar,
 		                          TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
-		                          posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, facing);
+		                          posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 
 		// Crossfade from the previous static bake while a rebake fades in over
 		// [Exteriors] FadeTime; in steady state .x is 1 and the branch is skipped.
 		if (TESR_ShadowFadeData.x < 1.0f) {
 			float prevShadow = StaticTerm(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev,
 			                              TESR_ShadowCameraToLightTransformNearPrev, TESR_ShadowCameraToLightTransformFarPrev,
-			                              posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, facing);
+			                              posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 			Shadow = lerp(prevShadow, Shadow, TESR_ShadowFadeData.x);
 		}
 
