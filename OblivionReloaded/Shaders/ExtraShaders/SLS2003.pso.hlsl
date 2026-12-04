@@ -22,6 +22,7 @@ sampler2D TESR_ShadowMapBufferFar : register(s9) = sampler_state { ADDRESSU = CL
 sampler2D TESR_ShadowMapBufferSkin : register(s10) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
 float4 TESR_SpecularData : register(c101);
 #include "Includes/WetActor.hlsl"
+#include "Includes/ActorNormal.hlsl"
 
 // Registers:
 //
@@ -50,10 +51,12 @@ struct VS_OUTPUT {
     float3 LCOLOR_0 : COLOR0;
     float4 LCOLOR_1 : COLOR1;
     float4 LCOLOR_2 : COLOR2;
+    float4 ActorNormal : TEXCOORD2;
 };
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 
@@ -110,6 +113,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     q5.xyz = (Toggles.y <= 0.0 ? q4.xyz : ((IN.LCOLOR_1.w * (IN.LCOLOR_1.xyz - q4.xyz)) + q4.xyz));
     OUT.color_0.a = r0.w * AmbientColor.a;
     OUT.color_0.rgb = q5.xyz;
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
     
     return OUT;
 };
