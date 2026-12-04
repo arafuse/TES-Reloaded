@@ -70,8 +70,9 @@ float CascadeCoverage(float4 ShadowPos) {
 // then return the shadow term (1 = lit) so it can be min-combined with the static term. Receivers outside
 // the skin coverage return lit (no actor overlay there). Called only on the near-in-bounds path.
 // The skin map is allocated at the near resolution, so the near texel size (TESR_ShadowData.z) is its
-// PCF step too. Its bias is the actor one (deferredSkinConstBias): with the tight near bias, rounded
-// bodies only a few texels across self-shadow along their triangle edges near the shadow line.
+// PCF step too. The caller picks its bias per pixel: the actor one (deferredSkinConstBias) where the
+// receiver is a marked actor, since with the tight near bias rounded bodies only a few texels across
+// self-shadow along their triangle edges, and the flat ground one (deferredSkinGroundBias) elsewhere.
 // Outside TESR_ShadowSkinBounds the kernel would read only the cleared far depth, so it is skipped.
 float GetLightAmountSkin(float4 ShadowPosSkin, float bias) {
 	float shadow = 1.0f;
