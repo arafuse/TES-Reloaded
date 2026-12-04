@@ -50,14 +50,19 @@ both COLOR outputs count. ps_3_0 has 10 inputs, but only USED inputs count (unre
 dropped), so check the compiled `dcl_` lines, not the struct.
 
 **Per-draw gate** (RenderHook `TrackSetupShaderPrograms`): RT1 is bound for a writer only in the main
-scene, on an opaque first pass (ZWrite on, no blend), and when `ShadowManager::IsActorNormalDraw` finds
+scene, only while its override is loaded (`ShaderProg`; the writer flags are NAME-only so menu
+loads/unloads are picked up), on an opaque first pass (ZWrite on, no blend), and when `ShadowManager::IsActorNormalDraw` finds
 the geometry's `m_parent` chain (≤32 hops) reaching `ActorNormalRoots`: one set, cleared at the start
 of `RenderShadowMaps`, filled with every actor ref root collected into MapSkin (sun) and then by
 `AddPointActorRoots` (`CubeMapActorMap[0..3]` ∪ the player's third- and first-person nodes). An actor
 near the skin map's edge drops in and out of the set as the camera moves — harmless, it then has no
 skin shadow. Rigid statics also draw with `SLS2003`, so the walk runs on roughly half the main-pass
-draws (cost unmeasured). The buffer exists when POM, Terrain, `[Point] Enabled` or
-`[Exteriors] UsePostProcessing` is on (checked at startup only).
+draws (cost unmeasured). The buffer is ALWAYS created (the menu can enable POM, Terrain or sun shadows
+later); its per-frame clear runs only while `ShaderManager::POMDepthNeeded()`.
+
+**`[Shaders] Skin = 0`** loads no SKIN overrides, so faces draw with the stock shaders, carry no mark and
+facet; deliberate (keeps shader-package skin mods). `Skin = 1` + `UseVanillaShaders = 1` (`SkinVanilla`,
+stock decompile + mark) is the vanilla look with the mark.
 
 **Do not offset the lookup along the smooth normal.** A normal offset (tried at 1.5 cube texels) steps
 the cube lookup sideways onto the actor's own silhouette in the cube map, which is the faceted mesh,
