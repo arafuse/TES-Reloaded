@@ -29,6 +29,9 @@
     <ClInclude Include="..\TESReloaded\Core\D3D9Device.h">
       <Filter>Core</Filter>
     </ClInclude>
+    <ClInclude Include="..\TESReloaded\Core\Hdr10Output.h">
+      <Filter>Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\TESReloaded\Core\D3D9Hook.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -197,6 +200,9 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\TESReloaded\Core\D3D9Device.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\TESReloaded\Core\Hdr10Output.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="..\TESReloaded\Core\D3D9Hook.cpp">

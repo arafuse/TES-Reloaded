@@ -313,6 +313,16 @@ struct SettingsMainStruct {
 		UInt8	LightMergeDebug;		///< 1 logs per-frame light cost for 300 frames after each load or cell change
 	};
 
+	/// Native HDR10 output through DXVK's swapchain extension (Hdr10Output.cpp); DXVK only.
+	struct HDR10Struct {
+		bool	Enabled;			///< read once at startup: switches the swapchain to HDR10 at device creation
+		float	PaperWhite;			///< nits that SDR white maps to before highlight expansion
+		float	PeakBrightness;		///< nits that expanded highlights reach; 0 = the peak the display reports
+		float	Gamma;				///< power that decodes the SDR frame to linear
+		float	HighlightStart;		///< linear SDR level above which highlights expand toward the peak
+		float	GamutExpansion;		///< 0 = exact BT.709 colour, 1 = BT.709 values read as P3 primaries
+	};
+
 	MainStruct					Main;
 	CameraModeStruct			CameraMode;
 	EquipmentModeStruct			EquipmentMode;
@@ -329,6 +339,7 @@ struct SettingsMainStruct {
 	DodgeStruct					Dodge;
 	LightMergeStruct			LightMerge;
 	FlyCamStruct				FlyCam;
+	HDR10Struct					HDR10;
 	DevelopStruct				Develop;
 };
 

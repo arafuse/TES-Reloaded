@@ -452,6 +452,17 @@ SettingManager::SettingManager() {
 	SettingsMain.FlyCam.KeySubtract = GetPrivateProfileIntA("FlyCam", "KeySubtract", 74, Filename);
 	GetPrivateProfileStringA("FlyCam", "StepValue", "1.0", value, SettingStringBuffer, Filename);
 	SettingsMain.FlyCam.StepValue = atof(value);
+	SettingsMain.HDR10.Enabled = GetPrivateProfileIntA("HDR10", "Enabled", 1, Filename);
+	GetPrivateProfileStringA("HDR10", "PaperWhite", "280.0", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.PaperWhite = atof(value);
+	GetPrivateProfileStringA("HDR10", "PeakBrightness", "0.0", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.PeakBrightness = atof(value);
+	GetPrivateProfileStringA("HDR10", "Gamma", "2.4", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.Gamma = atof(value);
+	GetPrivateProfileStringA("HDR10", "HighlightStart", "0.5", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.HighlightStart = atof(value);
+	GetPrivateProfileStringA("HDR10", "GamutExpansion", "0.2", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.GamutExpansion = atof(value);
 
 	SettingsMain.Develop.CompileShaders = GetPrivateProfileIntA("Develop", "CompileShaders", 0, Filename);
 	SettingsMain.Develop.CompileEffects = GetPrivateProfileIntA("Develop", "CompileEffects", 0, Filename);
@@ -1514,6 +1525,11 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 #endif
 			WritePrivateProfileStringA("SleepingMode", "Mode", ToString(SettingsMain.SleepingMode.Mode).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Menu", "StepValue", ToString(SettingsMain.Menu.StepValue).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "PaperWhite", ToString(SettingsMain.HDR10.PaperWhite).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "PeakBrightness", ToString(SettingsMain.HDR10.PeakBrightness).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "Gamma", ToString(SettingsMain.HDR10.Gamma).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "HighlightStart", ToString(SettingsMain.HDR10.HighlightStart).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "GamutExpansion", ToString(SettingsMain.HDR10.GamutExpansion).c_str(), SettingsMain.Main.MainFile);
 		}
 	}
 	else if (!strcmp(Item, "Shader")) {
@@ -2070,6 +2086,7 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			if (SettingsMain.SleepingMode.Enabled) Sections[8] = "SleepingMode";
 			if (SettingsMain.WeatherMode.Enabled) Sections[9] = "WeatherMode";
 			Sections[10] = "Menu";
+			if (SettingsMain.HDR10.Enabled) Sections[11] = "HDR10";
 		}
 	}
 	else if (!strcmp(Item, "Shader")) {
@@ -2269,6 +2286,13 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 			}
 			else if (!strcmp(Section, "SleepingMode")) {
 				Settings["Mode"] = SettingsMain.SleepingMode.Mode;
+			}
+			else if (!strcmp(Section, "HDR10")) {
+				Settings["PaperWhite"] = SettingsMain.HDR10.PaperWhite;
+				Settings["PeakBrightness"] = SettingsMain.HDR10.PeakBrightness;
+				Settings["Gamma"] = SettingsMain.HDR10.Gamma;
+				Settings["HighlightStart"] = SettingsMain.HDR10.HighlightStart;
+				Settings["GamutExpansion"] = SettingsMain.HDR10.GamutExpansion;
 			}
 #if defined(SKYRIM)
 			else if (!strcmp(Section, "ShadowMode")) {
@@ -2966,6 +2990,18 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 			}
 			else if (!strcmp(Section, "SleepingMode")) {
 				SettingsMain.SleepingMode.Mode = Value;
+			}
+			else if (!strcmp(Section, "HDR10")) {
+				if (!strcmp(Setting, "PaperWhite"))
+					SettingsMain.HDR10.PaperWhite = Value;
+				else if (!strcmp(Setting, "PeakBrightness"))
+					SettingsMain.HDR10.PeakBrightness = Value;
+				else if (!strcmp(Setting, "Gamma"))
+					SettingsMain.HDR10.Gamma = Value;
+				else if (!strcmp(Setting, "HighlightStart"))
+					SettingsMain.HDR10.HighlightStart = Value;
+				else if (!strcmp(Setting, "GamutExpansion"))
+					SettingsMain.HDR10.GamutExpansion = Value;
 			}
 			else if (!strcmp(Section, "Menu")) {
 				SettingsMain.Menu.StepValue = Value;
