@@ -93,7 +93,7 @@ The largest files are Game.h, ShaderManager.cpp (~4.4k lines), and SettingManage
 
 Always installed: WeatherMode, Animation (plus the core hooks above).
 
-Installed from `Main.cpp` based on INI settings: MemoryManagement, WeatherSmoothing (`Main.WeatherMinTransitionTime > 0`), GrassMode, CameraMode, EquipmentMode (`CreateEquipmentHook` in EquipmentManager.cpp), MountedCombat (requires EquipmentMode), SleepingMode, Dodge, FlyCam, D3D9Hook (`Develop.LogShaders`).
+Installed from `Main.cpp` based on INI settings: MemoryManagement, WeatherSmoothing (`Main.WeatherMinTransitionTime > 0`), GrassMode, CameraMode, EquipmentMode (`CreateEquipmentHook` in EquipmentManager.cpp), MountedCombat (requires EquipmentMode), SleepingMode, Dodge, FlyCam, D3D9Hook (`Develop.LogShaders` or `HDR10.Enabled`), Hdr10Output (`HDR10.Enabled`: native HDR10 output through DXVK's swapchain extension).
 
 Other Core modules: CoSave (the OBSE `.obse` co-save; every saved record goes through it), WindowedMode (applied from a setting in SettingManager), PluginVersion, FrameProfiler (per-bucket render timing, `Develop.ProfileFrame`), SampleProfiler (main-thread sampling profiler, `Develop.ProfileSampler`).
 
