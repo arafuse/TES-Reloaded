@@ -19,11 +19,11 @@ On a floor beside a sun-side wall of thickness t at sun elevation e the lit band
 `value * (1 + min(tan(acos|ndl|), BiasMaxSlope))` — `abs(ndl)`, because sun-away faces otherwise hit
 the peak and leak tree shadows through thin walls.
 
-**Actors have their own bias** (`deferredSkinConstBias`, skin-map texels, shipped 8 = ~16 units; a
+**Actors have their own bias** (`deferredSkinConstBias`, skin-map texels, shipped 4 = ~8 units; a
 missing key falls back to `deferredConstBias`) → `TESR_ShadowBiasSkin.x`, used only by the skin-map
 lookup. Actors are only in MapSkin (static bakes skip them). With the 1-texel near bias, bodies a dozen
-texels wide self-shadow along triangle edges near the shadow line, faceting their smooth shading; 8
-texels is play-tested. Don't fold it back into the near bias.
+texels wide self-shadow along triangle edges near the shadow line, faceting their smooth shading. Shipped 4
+assumes the terminator ramp below (without it 8 was needed, and 32 at a low sun). Don't fold it back into the near bias.
 
 **It applies only to pixels carrying the actor mark** ([[actor-normal-side-channel]]); every other
 receiver takes the FLAT `deferredSkinGroundBias` (shipped 1 texel, no slope multiplier) →
