@@ -56,9 +56,8 @@ namespace {
 	IDirect3DTexture9*		FrameCopy = NULL;
 	IDirect3DSurface9*		FrameCopySurface = NULL;
 	IDirect3DStateBlock9*	SavedState = NULL;
-	UINT					FrameWidth = 0;
+	UINT					FrameWidth = 0;			// size the quad was built for
 	UINT					FrameHeight = 0;
-	D3DFORMAT				FrameFormat = D3DFMT_UNKNOWN;
 
 	IDirect3DTexture9*		StandIn = NULL;			// FP16 target the engine draws into instead of the 10-bit back buffer
 	IDirect3DSurface9*		StandInSurface = NULL;
@@ -200,9 +199,11 @@ namespace {
 	}
 
 	/// Hands the engine its own back buffer surface again, so frames reach the swapchain without the encode.
+	/// The frame drawn so far is copied across first, so the next present does not show a stale one.
 	void UnbindStandIn() {
 
 		if (!StandInBound()) return;
+		TheRenderManager->device->StretchRect(StandInSurface, NULL, OriginalSurface, NULL, D3DTEXF_NONE);
 		EngineBackBufferData()->Surface = OriginalSurface;
 		OriginalSurface = NULL;
 		StandInSurface->Release();
@@ -231,15 +232,11 @@ namespace {
 
 	}
 
-	/// Builds the copy target and the quad for the back buffer's size; the UVs carry the half-texel
-	/// offset D3D9 needs to sample texel centres.
-	bool CreateFrameResources(IDirect3DDevice9* Device, const D3DSURFACE_DESC& Desc) {
+	/// Builds the full-screen quad for the back buffer's size; the UVs carry the half-texel offset D3D9
+	/// needs to sample texel centres.
+	bool CreateQuad(IDirect3DDevice9* Device, const D3DSURFACE_DESC& Desc) {
 
-		ReleaseAndClear(FrameCopySurface);
-		ReleaseAndClear(FrameCopy);
 		ReleaseAndClear(Quad);
-		if (FAILED(Device->CreateTexture(Desc.Width, Desc.Height, 1, D3DUSAGE_RENDERTARGET, Desc.Format, D3DPOOL_DEFAULT, &FrameCopy, NULL))) return false;
-		if (FAILED(FrameCopy->GetSurfaceLevel(0, &FrameCopySurface))) return false;
 		if (FAILED(Device->CreateVertexBuffer(4 * sizeof(QuadVertex), D3DUSAGE_WRITEONLY, kQuadFVF, D3DPOOL_DEFAULT, &Quad, NULL))) return false;
 
 		const float UAdj = 0.5f / (float)Desc.Width;
@@ -257,7 +254,6 @@ namespace {
 
 		FrameWidth = Desc.Width;
 		FrameHeight = Desc.Height;
-		FrameFormat = Desc.Format;
 		Logger::Log("[HDR10] encoding %ux%u frames (format %u)", Desc.Width, Desc.Height, (UInt32)Desc.Format);
 		return true;
 
@@ -271,13 +267,33 @@ namespace {
 				return false;
 			}
 		}
-		if (!FrameCopy || Desc.Width != FrameWidth || Desc.Height != FrameHeight || Desc.Format != FrameFormat) {
-			if (!CreateFrameResources(Device, Desc)) {
-				FallBackToSdr("cannot create the frame copy");
+		if (!Quad || Desc.Width != FrameWidth || Desc.Height != FrameHeight) {
+			if (!CreateQuad(Device, Desc)) {
+				FallBackToSdr("cannot create the encode quad");
 				return false;
 			}
 		}
 		return true;
+
+	}
+
+	/// Copies the back buffer into a texture the encode can sample; only needed while the stand-in is not
+	/// bound (the first frame, MSAA, or a failed stand-in).
+	bool CopyBackBuffer(IDirect3DDevice9* Device, IDirect3DSurface9* BackBuffer, const D3DSURFACE_DESC& Desc) {
+
+		D3DSURFACE_DESC CopyDesc;
+		if (FrameCopySurface && SUCCEEDED(FrameCopySurface->GetDesc(&CopyDesc)) && (CopyDesc.Width != Desc.Width || CopyDesc.Height != Desc.Height || CopyDesc.Format != Desc.Format)) {
+			ReleaseAndClear(FrameCopySurface);
+			ReleaseAndClear(FrameCopy);
+		}
+		if (!FrameCopy) {
+			if (FAILED(Device->CreateTexture(Desc.Width, Desc.Height, 1, D3DUSAGE_RENDERTARGET, Desc.Format, D3DPOOL_DEFAULT, &FrameCopy, NULL))) return false;
+			if (FAILED(FrameCopy->GetSurfaceLevel(0, &FrameCopySurface))) {
+				ReleaseAndClear(FrameCopy);
+				return false;
+			}
+		}
+		return SUCCEEDED(Device->StretchRect(BackBuffer, NULL, FrameCopySurface, NULL, D3DTEXF_NONE));
 
 	}
 
@@ -292,10 +308,11 @@ namespace {
 		const float GamutExpansion = min(max(Settings.GamutExpansion, 0.0f), 1.0f);
 		const float ShoulderTop = Peak / PaperWhite - HighlightStart;
 		const float ShoulderRange = max(powf(max(Settings.HighlightMax, 0.0f), Gamma) - HighlightStart, 0.01f);
+		const float ShoulderCurvature = 1.0f / ShoulderTop - 1.0f / ShoulderRange;
 
 		const float Constants[8] = {
-			PaperWhite / 10000.0f, ShoulderTop, HighlightStart, Gamma,
-			GamutExpansion, 1.0f / ShoulderTop - 1.0f / ShoulderRange, ShoulderRange, 0.0f,
+			PaperWhite / 10000.0f, ShoulderCurvature, HighlightStart, Gamma,
+			GamutExpansion, ShoulderRange, 0.0f, 0.0f,
 		};
 		Device->SetPixelShaderConstantF(0, Constants, 2);
 
@@ -334,8 +351,9 @@ namespace {
 
 	}
 
-	/// Reads the finished frame (straight from the FP16 stand-in, else a copy of the back buffer) and draws it back over the back buffer PQ-encoded. The whole
-	/// device state and the bound targets are restored, so the engine's render-state cache stays true.
+	/// Reads the finished frame (straight from the FP16 stand-in, else a copy of the back buffer) and
+	/// draws it back over the back buffer PQ-encoded. The whole device state and the bound targets are
+	/// restored, so the engine's render-state cache stays true.
 	void EncodeFrame() {
 
 		IDirect3DDevice9* Device = TheRenderManager ? TheRenderManager->device : NULL;
@@ -348,8 +366,15 @@ namespace {
 			BackBuffer->Release();
 			return;
 		}
-		IDirect3DTexture9* Source = StandInBound() ? StandIn : FrameCopy;
-		if (Source == FrameCopy && FAILED(Device->StretchRect(BackBuffer, NULL, FrameCopySurface, NULL, D3DTEXF_NONE))) {
+		IDirect3DTexture9* Source = StandIn;
+		if (StandInBound()) {
+			ReleaseAndClear(FrameCopySurface);
+			ReleaseAndClear(FrameCopy);
+		}
+		else if (CopyBackBuffer(Device, BackBuffer, Desc)) {
+			Source = FrameCopy;
+		}
+		else {
 			BackBuffer->Release();
 			FallBackToSdr("cannot copy the back buffer");
 			return;

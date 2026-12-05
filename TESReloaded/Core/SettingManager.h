@@ -316,10 +316,10 @@ struct SettingsMainStruct {
 	/// Native HDR10 output through DXVK's swapchain extension (Hdr10Output.cpp); DXVK only.
 	struct HDR10Struct {
 		bool	Enabled;			///< read once at startup: switches the swapchain to HDR10 at device creation
-		float	PaperWhite;			///< nits that SDR white maps to before highlight expansion
-		float	PeakBrightness;		///< nits that expanded highlights reach; 0 = the peak the display reports
-		float	Gamma;				///< power that decodes the SDR frame to linear
-		float	HighlightStart;		///< linear SDR level above which highlights expand toward the peak
+		float	PaperWhite;			///< nits that linear 1.0 maps to below the highlight shoulder
+		float	PeakBrightness;		///< nits the highlight shoulder reaches at HighlightMax; 0 = the peak the display reports
+		float	Gamma;				///< power that decodes the frame to linear
+		float	HighlightStart;		///< linear level where the highlight shoulder begins bending toward the peak
 		float	HighlightMax;		///< stored (gamma-encoded) value that lands on the display peak; values above it clip
 		float	GamutExpansion;		///< 0 = exact BT.709 colour, 1 = BT.709 values read as P3 primaries
 	};
