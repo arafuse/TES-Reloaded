@@ -163,7 +163,10 @@ namespace {
 
 		NiDX92DBufferData* Data = EngineBackBufferData();
 		if (StandInDisabled || !Data || !Data->Surface || StandInBound()) return;
-		if (TheRenderManager->BackBuffer) {
+		D3DSURFACE_DESC EngineDesc, StandInDesc;
+		if (FAILED(Data->Surface->GetDesc(&EngineDesc))) return;
+		// Bloom + AA multisamples the back buffer and its depth; a single-sample stand-in would not match.
+		if (TheRenderManager->BackBuffer || EngineDesc.MultiSampleType != D3DMULTISAMPLE_NONE) {
 			Logger::Log("[HDR10] MSAA owns the back buffer surface; encoding through the copy path");
 			StandInDisabled = true;
 			return;
@@ -173,8 +176,6 @@ namespace {
 			ReleaseAndClear(OriginalSurface);
 		}
 
-		D3DSURFACE_DESC EngineDesc, StandInDesc;
-		if (FAILED(Data->Surface->GetDesc(&EngineDesc))) return;
 		if (StandInSurface && SUCCEEDED(StandInSurface->GetDesc(&StandInDesc)) && (StandInDesc.Width != EngineDesc.Width || StandInDesc.Height != EngineDesc.Height)) {
 			ReleaseAndClear(StandInSurface);
 			ReleaseAndClear(StandIn);
