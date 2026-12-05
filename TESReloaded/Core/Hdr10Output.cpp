@@ -60,6 +60,11 @@ namespace {
 	UINT					FrameHeight = 0;
 	D3DFORMAT				FrameFormat = D3DFMT_UNKNOWN;
 
+	IDirect3DTexture9*		StandIn = NULL;			// FP16 target the engine draws into instead of the 10-bit back buffer
+	IDirect3DSurface9*		StandInSurface = NULL;
+	IDirect3DSurface9*		OriginalSurface = NULL;	// the engine's own back buffer surface; OR holds the engine's reference to it
+	bool					StandInDisabled = false;
+
 	bool (__fastcall* PresentScene)(void*, void*) = (bool (__fastcall*)(void*, void*))kPresentScene;
 
 	void LogPresentParameters(const char* Label, const D3DPRESENT_PARAMETERS* Params) {
@@ -128,19 +133,88 @@ namespace {
 
 	}
 
-	/// Returns the swapchain to sRGB so a frame the pass cannot encode is not shown as PQ.
-	void FallBackToSdr(const char* Reason) {
-
-		HdrActive = false;
-		HRESULT Result = Swapchain ? Swapchain->SetColorSpace(kVkColorSpaceSrgbNonlinear) : E_FAIL;
-		Logger::Log("ERROR: HDR10 output disabled (%s); swapchain back to SRGB_NONLINEAR = %08X", Reason, (UInt32)Result);
-
-	}
-
 	template <typename T> void ReleaseAndClear(T*& Object) {
 
 		if (Object) Object->Release();
 		Object = NULL;
+
+	}
+
+	/// The engine's record of its back buffer surface (the default render target group's first buffer), or NULL.
+	NiDX92DBufferData* EngineBackBufferData() {
+
+		NiRenderTargetGroup* Group = TheRenderManager ? TheRenderManager->defaultRTGroup : NULL;
+		return Group && Group->RenderTargets[0] ? Group->RenderTargets[0]->data : NULL;
+
+	}
+
+	/// Whether the engine is currently drawing its "back buffer" into the FP16 stand-in.
+	bool StandInBound() {
+
+		NiDX92DBufferData* Data = EngineBackBufferData();
+		return StandInSurface && Data && Data->Surface == StandInSurface;
+
+	}
+
+	/// Puts the FP16 stand-in behind the engine's back buffer record, so values above 1.0 survive to the
+	/// encode. The engine keeps believing in its A2R10G10B10 back buffer. Called after every present,
+	/// which also rebinds the stand-in if the engine replaced its surface.
+	void BindStandIn(IDirect3DDevice9* Device) {
+
+		NiDX92DBufferData* Data = EngineBackBufferData();
+		if (StandInDisabled || !Data || !Data->Surface || StandInBound()) return;
+		if (TheRenderManager->BackBuffer) {
+			Logger::Log("[HDR10] MSAA owns the back buffer surface; encoding through the copy path");
+			StandInDisabled = true;
+			return;
+		}
+		if (OriginalSurface) {
+			Logger::Log("[HDR10] engine replaced its back buffer surface; rebinding the FP16 stand-in");
+			ReleaseAndClear(OriginalSurface);
+		}
+
+		D3DSURFACE_DESC EngineDesc, StandInDesc;
+		if (FAILED(Data->Surface->GetDesc(&EngineDesc))) return;
+		if (StandInSurface && SUCCEEDED(StandInSurface->GetDesc(&StandInDesc)) && (StandInDesc.Width != EngineDesc.Width || StandInDesc.Height != EngineDesc.Height)) {
+			ReleaseAndClear(StandInSurface);
+			ReleaseAndClear(StandIn);
+		}
+		if (!StandIn) {
+			HRESULT Result = Device->CreateTexture(EngineDesc.Width, EngineDesc.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, &StandIn, NULL);
+			if (SUCCEEDED(Result)) Result = StandIn->GetSurfaceLevel(0, &StandInSurface);
+			if (FAILED(Result)) {
+				Logger::Log("ERROR: cannot create the HDR10 FP16 stand-in (%08X); encoding through the copy path", (UInt32)Result);
+				ReleaseAndClear(StandInSurface);
+				ReleaseAndClear(StandIn);
+				StandInDisabled = true;
+				return;
+			}
+			Logger::Log("[HDR10] FP16 stand-in %ux%u bound behind the engine back buffer", EngineDesc.Width, EngineDesc.Height);
+		}
+
+		OriginalSurface = Data->Surface;
+		StandInSurface->AddRef();
+		Data->Surface = StandInSurface;
+
+	}
+
+	/// Hands the engine its own back buffer surface again, so frames reach the swapchain without the encode.
+	void UnbindStandIn() {
+
+		if (!StandInBound()) return;
+		EngineBackBufferData()->Surface = OriginalSurface;
+		OriginalSurface = NULL;
+		StandInSurface->Release();
+
+	}
+
+	/// Returns the swapchain to sRGB so a frame the pass cannot encode is not shown as PQ.
+	void FallBackToSdr(const char* Reason) {
+
+		UnbindStandIn();
+		HdrActive = false;
+		HRESULT Result = Swapchain ? Swapchain->SetColorSpace(kVkColorSpaceSrgbNonlinear) : E_FAIL;
+		Logger::Log("ERROR: HDR10 output disabled (%s); swapchain back to SRGB_NONLINEAR = %08X", Reason, (UInt32)Result);
 
 	}
 
@@ -226,7 +300,7 @@ namespace {
 
 	}
 
-	void DrawEncodePass(IDirect3DDevice9* Device, IDirect3DSurface9* BackBuffer) {
+	void DrawEncodePass(IDirect3DDevice9* Device, IDirect3DSurface9* BackBuffer, IDirect3DTexture9* Source) {
 
 		Device->SetRenderTarget(0, BackBuffer);
 		for (DWORD i = 1; i < 4; i++) Device->SetRenderTarget(i, NULL);
@@ -234,7 +308,7 @@ namespace {
 
 		Device->SetVertexShader(QuadVertexShader);
 		Device->SetPixelShader(EncodePixelShader);
-		Device->SetTexture(0, FrameCopy);
+		Device->SetTexture(0, Source);
 		Device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
 		Device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 		Device->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
@@ -259,7 +333,7 @@ namespace {
 
 	}
 
-	/// Copies the finished SDR frame and draws it back over the back buffer PQ-encoded. The whole
+	/// Reads the finished frame (straight from the FP16 stand-in, else a copy of the back buffer) and draws it back over the back buffer PQ-encoded. The whole
 	/// device state and the bound targets are restored, so the engine's render-state cache stays true.
 	void EncodeFrame() {
 
@@ -273,7 +347,8 @@ namespace {
 			BackBuffer->Release();
 			return;
 		}
-		if (FAILED(Device->StretchRect(BackBuffer, NULL, FrameCopySurface, NULL, D3DTEXF_NONE))) {
+		IDirect3DTexture9* Source = StandInBound() ? StandIn : FrameCopy;
+		if (Source == FrameCopy && FAILED(Device->StretchRect(BackBuffer, NULL, FrameCopySurface, NULL, D3DTEXF_NONE))) {
 			BackBuffer->Release();
 			FallBackToSdr("cannot copy the back buffer");
 			return;
@@ -292,7 +367,7 @@ namespace {
 		Device->GetDepthStencilSurface(&PreviousDepth);
 
 		const bool InOwnScene = SUCCEEDED(Device->BeginScene());
-		DrawEncodePass(Device, BackBuffer);
+		DrawEncodePass(Device, BackBuffer, Source);
 		if (InOwnScene) Device->EndScene();
 
 		// Targets first: SetRenderTarget resets the viewport, which the state block restores.
@@ -311,7 +386,9 @@ namespace {
 	bool __fastcall TrackPresentScene(void* This, void* Edx) {
 
 		if (HdrActive) EncodeFrame();
-		return PresentScene(This, Edx);
+		const bool Presented = PresentScene(This, Edx);
+		if (HdrActive && TheRenderManager) BindStandIn(TheRenderManager->device);
+		return Presented;
 
 	}
 
