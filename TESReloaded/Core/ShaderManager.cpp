@@ -610,6 +610,9 @@ bool ShaderRecord::LoadShader(const char* Name, const char* DirPostFix) {
 	else if (!memcmp(Name, "Shell", 5)) {
 		strcat(FileName, "Depth");
 	}
+	else if (!memcmp(Name, "Hdr10", 5)) {
+		strcat(FileName, "Hdr10");
+	}
 	else if (!memcmp(Name, "ISHIT", 5)) {
 		if (!TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr)
 		{

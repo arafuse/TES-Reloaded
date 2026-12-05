@@ -21,6 +21,7 @@
 #include "CoSave.h"
 #include "WeatherSmoothing.h"
 #include "D3D9Hook.h"
+#include "Hdr10Output.h"
 
 extern "C" {
 
@@ -75,7 +76,8 @@ extern "C" {
 			if (TheSettingManager->SettingsMain.FlyCam.Enabled) CreateFlyCamHook();
 			//TODO: Add additonal setting for Moon phase luminance to toggle this
 			//if (TheSettingManager->SettingsMain.WeatherMode.Enabled) CreateWeatherModeHook();
-			if (TheSettingManager->SettingsMain.Develop.LogShaders) CreateD3D9Hook();
+			if (TheSettingManager->SettingsMain.Develop.LogShaders || TheSettingManager->SettingsMain.HDR10.Enabled) CreateD3D9Hook();
+			if (TheSettingManager->SettingsMain.HDR10.Enabled) CreateHdr10OutputHook();
 
 			WriteRelJump(0x0049849A, 0x004984A0); // Skips antialiasing deactivation if HDR is enabled on the D3DDevice
 			WriteRelJump(0x004984BD, 0x004984CD); // Skips antialiasing deactivation if AllowScreenshot is enabled
