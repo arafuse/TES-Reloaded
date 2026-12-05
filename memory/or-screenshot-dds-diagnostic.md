@@ -29,7 +29,10 @@ W = struct.unpack_from('<I', d, 16)[0]   # 0x10
 def px(x, y): return struct.unpack_from('<4e', d, 128 + (y*W+x)*8)  # '<4e' = 4 half floats
 ```
 
-With `RenderEffectsBeforeHdr = 0` the capture is 8-bit instead: fourCC 0, 32 bpp, masks
+With `[HDR10] Enabled` the post-HDR capture is the FP16 stand-in instead (by code reading:
+`RenderEffectsPostHdr` is handed `currentRTGroup->RenderTargets[0]`'s surface, which HDR10 replaces),
+so it is A16B16G16R16F, gamma-encoded, pre-PQ, with values above 1.0 kept. Without HDR10 and with
+`RenderEffectsBeforeHdr = 0` the capture is 8-bit: fourCC 0, 32 bpp, masks
 R 0xff0000 / G 0xff00 / B 0xff (BGRA bytes), so read `'<I'` per pixel at `128 + (y*W+x)*4` and mask
 out the channels. Debug views that write exact 0/1 per channel survive this; fractional values come
 back quantized to /255.
