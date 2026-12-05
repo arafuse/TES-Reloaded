@@ -461,6 +461,8 @@ SettingManager::SettingManager() {
 	SettingsMain.HDR10.Gamma = atof(value);
 	GetPrivateProfileStringA("HDR10", "HighlightStart", "0.5", value, SettingStringBuffer, Filename);
 	SettingsMain.HDR10.HighlightStart = atof(value);
+	GetPrivateProfileStringA("HDR10", "HighlightMax", "2.0", value, SettingStringBuffer, Filename);
+	SettingsMain.HDR10.HighlightMax = atof(value);
 	GetPrivateProfileStringA("HDR10", "GamutExpansion", "0.2", value, SettingStringBuffer, Filename);
 	SettingsMain.HDR10.GamutExpansion = atof(value);
 
@@ -1529,6 +1531,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("HDR10", "PeakBrightness", ToString(SettingsMain.HDR10.PeakBrightness).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("HDR10", "Gamma", ToString(SettingsMain.HDR10.Gamma).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("HDR10", "HighlightStart", ToString(SettingsMain.HDR10.HighlightStart).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("HDR10", "HighlightMax", ToString(SettingsMain.HDR10.HighlightMax).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("HDR10", "GamutExpansion", ToString(SettingsMain.HDR10.GamutExpansion).c_str(), SettingsMain.Main.MainFile);
 		}
 	}
@@ -2292,6 +2295,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["PeakBrightness"] = SettingsMain.HDR10.PeakBrightness;
 				Settings["Gamma"] = SettingsMain.HDR10.Gamma;
 				Settings["HighlightStart"] = SettingsMain.HDR10.HighlightStart;
+				Settings["HighlightMax"] = SettingsMain.HDR10.HighlightMax;
 				Settings["GamutExpansion"] = SettingsMain.HDR10.GamutExpansion;
 			}
 #if defined(SKYRIM)
@@ -3000,6 +3004,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.HDR10.Gamma = Value;
 				else if (!strcmp(Setting, "HighlightStart"))
 					SettingsMain.HDR10.HighlightStart = Value;
+				else if (!strcmp(Setting, "HighlightMax"))
+					SettingsMain.HDR10.HighlightMax = Value;
 				else if (!strcmp(Setting, "GamutExpansion"))
 					SettingsMain.HDR10.GamutExpansion = Value;
 			}

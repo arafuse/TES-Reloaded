@@ -320,6 +320,7 @@ struct SettingsMainStruct {
 		float	PeakBrightness;		///< nits that expanded highlights reach; 0 = the peak the display reports
 		float	Gamma;				///< power that decodes the SDR frame to linear
 		float	HighlightStart;		///< linear SDR level above which highlights expand toward the peak
+		float	HighlightMax;		///< stored (gamma-encoded) value that lands on the display peak; values above it clip
 		float	GamutExpansion;		///< 0 = exact BT.709 colour, 1 = BT.709 values read as P3 primaries
 	};
 

@@ -215,10 +215,12 @@ namespace {
 		const float HighlightStart = min(max(Settings.HighlightStart, 0.0f), 0.99f);
 		const float Gamma = max(Settings.Gamma, 0.1f);
 		const float GamutExpansion = min(max(Settings.GamutExpansion, 0.0f), 1.0f);
+		const float ShoulderTop = Peak / PaperWhite - HighlightStart;
+		const float ShoulderRange = max(powf(max(Settings.HighlightMax, 0.0f), Gamma) - HighlightStart, 0.01f);
 
 		const float Constants[8] = {
-			PaperWhite / 10000.0f, Peak / PaperWhite - 1.0f, HighlightStart, Gamma,
-			GamutExpansion, 1.0f / (1.0f - HighlightStart), 0.0f, 0.0f,
+			PaperWhite / 10000.0f, ShoulderTop, HighlightStart, Gamma,
+			GamutExpansion, 1.0f / ShoulderTop - 1.0f / ShoulderRange, ShoulderRange, 0.0f,
 		};
 		Device->SetPixelShaderConstantF(0, Constants, 2);
 
