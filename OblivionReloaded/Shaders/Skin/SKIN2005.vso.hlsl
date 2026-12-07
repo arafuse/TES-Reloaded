@@ -14,6 +14,7 @@ float3 LightDirection[3] : register(c13);
 float4 LightPosition[3] : register(c16);
 row_major float4x4 SkinModelViewProj : register(c1);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c96);
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 //
 //
 // Registers:
@@ -58,6 +59,7 @@ struct VS_OUTPUT {
     float3 Light1Dir : TEXCOORD2;
     float4 Att1UV : TEXCOORD4;
     float3 CameraDir : TEXCOORD6;
+    float4 ActorNormal : TEXCOORD3;
     float4 texcoord_7 : TEXCOORD7;
 };
 
@@ -150,6 +152,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.CameraDir.xyz = normalize(eye39.xyz);
     OUT.texcoord_7 = mul(OUT.Position, TESR_InvViewProjectionTransform);
 
+    OUT.ActorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(q38.xyz, 0.0f)), TESR_InvViewProjectionTransform).xyz, OUT.Position.w);
     return OUT;
 };
 

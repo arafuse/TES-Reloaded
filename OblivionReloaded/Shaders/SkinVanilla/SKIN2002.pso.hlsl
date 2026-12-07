@@ -58,15 +58,19 @@ struct VS_OUTPUT {
     // partial precision
     float3 color_0 : COLOR0;
     float4 color_1 : COLOR1;
+    float4 ActorNormal : TEXCOORD3;
     float4 texcoord_7 : TEXCOORD7;
 };
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 // Code:
 
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
     PS_OUTPUT OUT;
@@ -136,6 +140,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.color_0.rgb = q13.xyz;
     // partial precision
 
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
     return OUT;
 };
 

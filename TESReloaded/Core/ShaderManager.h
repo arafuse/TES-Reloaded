@@ -565,6 +565,9 @@ public:
 	CustomConstants			CustomConst;
 	CellLocation			LocationState;
 	bool					DialogState;
+	/// Whether the InteriorActors overrides are loaded: 1 in an interior cell, 0 in a worldspace cell,
+	/// -1 until UpdateShaderStates first runs.
+	SInt8					InteriorActorState;
 	IDirect3DTexture9*		SourceTexture;
 	IDirect3DSurface9*		SourceSurface;
 	IDirect3DTexture9* 		RenderedTexture;
