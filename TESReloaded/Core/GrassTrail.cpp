@@ -13,9 +13,11 @@ using GrassTrailMap::kSize;
 
 const double kMaxDeltaSeconds = 0.1;
 const float  kTeleportDist = 1024.0f;
-const float  kStampMoveDist = 2.0f;
+// An actor that moved less than this since the previous frame is stationary: it restamps every
+// kStampMinInterval with a held press. A moving actor is stamped every frame with no hold.
+const float  kStationaryDist = 0.05f;
 const float  kStampMinInterval = 0.033f;
-// At a steady frame rate a standing actor restamps within 2 x kStampMinInterval, or once per frame
+// At a steady frame rate a stationary actor restamps within 2 x kStampMinInterval, or once per frame
 // when frames are longer; the press hold must outlast that or the bend jitters.
 static_assert(GrassTrailMap::kStampHold >= 2.0f * kStampMinInterval && GrassTrailMap::kStampHold >= kMaxDeltaSeconds,
 	"the press hold must cover a standing actor's restamp interval");
@@ -41,11 +43,12 @@ struct TrailSet {
 	LayerTextures Layers[Layer_Count];
 };
 
-struct LastStamp { float X, Y; double T; };
+// A stamper's position on the previous frame and the trail time of its last stamp.
+struct StamperState { float X, Y; double StampTime; };
 
 TrailSet Fine;
 TrailSet Far;
-std::unordered_map<UInt32, LastStamp> LastStamps;
+std::unordered_map<UInt32, StamperState> LastStamps;
 std::vector<GrassTrailMap::Rect> DirtyRects;
 const void* LastSpace = NULL;
 bool HavePlayerPos = false;
@@ -227,15 +230,22 @@ void Update(const Stamper* Stampers, int Count, float PlayerX, float PlayerY, co
 	for (int i = 0; i < StampCount; i++) {
 		const Stamper& S = Stampers[i];
 		auto It = LastStamps.find(S.RefId);
+		bool Moving = false;
 		if (It != LastStamps.end()) {
 			float Dx = S.X - It->second.X, Dy = S.Y - It->second.Y;
-			if (Dx * Dx + Dy * Dy < kStampMoveDist * kStampMoveDist && TrailClock - It->second.T < kStampMinInterval) continue;
+			Moving = Dx * Dx + Dy * Dy >= kStationaryDist * kStationaryDist;
+			It->second.X = S.X;
+			It->second.Y = S.Y;
+			if (!Moving && TrailClock - It->second.StampTime < kStampMinInterval) continue;
+			It->second.StampTime = TrailClock;
+		} else {
+			LastStamps[S.RefId] = { S.X, S.Y, TrailClock };
 		}
-		LastStamps[S.RefId] = { S.X, S.Y, TrailClock };
+		float Hold = Moving ? 0.0f : GrassTrailMap::kStampHold;
 		float TallRadius = Settings.CollisionRadius * S.RadiusScale;
 		float ShrubRadius = Settings.TreeCollision ? Settings.TreeCollisionRadius * S.RadiusScale : 0.0f;
-		Fine.Map->Stamp({ S.X, S.Y, TallRadius, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius });
-		Far.Map->Stamp({ S.X, S.Y, FarRadius(TallRadius), 0.0f, FarRadius(ShrubRadius) });
+		Fine.Map->Stamp({ S.X, S.Y, TallRadius, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius, Hold });
+		Far.Map->Stamp({ S.X, S.Y, FarRadius(TallRadius), 0.0f, FarRadius(ShrubRadius), Hold });
 	}
 
 	Upload(Fine);

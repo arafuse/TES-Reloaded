@@ -63,7 +63,7 @@ static void RecoversOverTime() {
 	Map M; Begin(M);
 	M.Stamp({4, 4, RT, RG, RS});
 	M.BeginFrame(0, 0, 10.0 + 1.75, 3.5f, 0.8f);
-	CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), SpringWeight(1.75f - kStampHold, 3.5f, 0.8f), 5e-3);
+	CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), SpringWeight(1.75f, 3.5f, 0.8f), 5e-3);
 	M.BeginFrame(0, 0, 10.0 + 3.7, 3.5f, 0.8f);
 	CHECK(M.CurrentWeight(Layer_Tall, 4, 4) == 0.0f);
 }
@@ -81,7 +81,7 @@ static void GroundRecoversOverFullTime() {
 	Map M; Begin(M);
 	M.Stamp({4, 4, RT, RG, RS});
 	M.BeginFrame(0, 0, 10.0 + 2.5, 3.5f, 0.8f);
-	float T = (2.5f - kStampHold) / 3.5f;
+	float T = 2.5f / 3.5f;
 	float Expected = (1.0f - T) * std::cos(0.5f * 3.14159265f * T);
 	float W = M.CurrentWeight(Layer_Ground, 4, 4);
 	CHECK(W > 0.0f);
@@ -331,7 +331,7 @@ static void ShrubOvershootsLikeTall() {
 	Map M; Begin(M);
 	M.Stamp({4, 4, RT, RG, RS});
 	M.BeginFrame(0, 0, 10.0 + 2.625, 3.5f, 0.8f);
-	CHECK_NEAR(M.CurrentWeight(Layer_Shrub, 4, 4), SpringWeight(2.625f - kStampHold, 3.5f, 0.8f), 5e-3);
+	CHECK_NEAR(M.CurrentWeight(Layer_Shrub, 4, 4), SpringWeight(2.625f, 3.5f, 0.8f), 5e-3);
 	CHECK(M.CurrentWeight(Layer_Shrub, 4, 4) < 0.0f);
 }
 
@@ -412,7 +412,7 @@ static void StationaryRestampHoldsSteady() {
 	const double FrameRates[] = { 31.0, 60.0, 144.0 };
 	for (double Fps : FrameRates) {
 		Map M; Begin(M);
-		M.Stamp({4, 4, RT, RG, RS});
+		M.Stamp({4, 4, RT, RG, RS, kStampHold});
 		float FullCentre = M.CurrentWeight(Layer_Tall, 4, 4);
 		float FullEdge = M.CurrentWeight(Layer_Tall, 44, 4);
 		float FullGround = M.CurrentWeight(Layer_Ground, 12, 4);
@@ -421,7 +421,7 @@ static void StationaryRestampHoldsSteady() {
 			Now += 1.0 / Fps;
 			M.BeginFrame(0, 0, Now, 0.8f, 1.0f);
 			if (Now - LastStamp >= 0.033) {
-				M.Stamp({4, 4, RT, RG, RS});
+				M.Stamp({4, 4, RT, RG, RS, kStampHold});
 				LastStamp = Now;
 			}
 			CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), FullCentre, 1e-3);
@@ -429,6 +429,44 @@ static void StationaryRestampHoldsSteady() {
 			CHECK_NEAR(M.CurrentWeight(Layer_Ground, 12, 4), FullGround, 1e-3);
 		}
 	}
+}
+
+static void SlowWalkerTrailIsSmooth() {
+	const double FrameRates[] = { 60.0, 144.0 };
+	const float Speeds[] = { 20.0f, 40.0f, 80.0f };
+	for (double Fps : FrameRates)
+		for (float Speed : Speeds) {
+			Map M; M.Reset();
+			double Now = 10.0;
+			float X = -40.0f, Prev = 0.0f;
+			int FlatRun = 0, MaxFlatRun = 0, Rises = 0;
+			while (X < 4.0f + RT) {
+				M.BeginFrame(0, 0, Now, 0.8f, 0.0f);
+				M.Stamp({X, 4, RT, RG, RS, 0.0f});
+				float W = M.CurrentWeight(Layer_Tall, 4, 4);
+				if (X > 8.0f && W > 0.05f) {
+					if (W > Prev + 1e-4f) ++Rises;
+					FlatRun = W >= Prev - 1e-6f ? FlatRun + 1 : 0;
+					if (FlatRun > MaxFlatRun) MaxFlatRun = FlatRun;
+				}
+				Prev = W;
+				Now += 1.0 / Fps;
+				X += Speed / (float)Fps;
+			}
+			CHECK(Rises == 0);
+			CHECK(MaxFlatRun <= 1);
+		}
+}
+
+static void HeldStampHoldsThenSprings() {
+	Map M; Begin(M);
+	M.Stamp({4, 4, RT, RG, RS, 0.25f});
+	M.BeginFrame(0, 0, 10.2, 3.5f, 0.8f);
+	CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), 1.0, 1e-3);
+	M.BeginFrame(0, 0, 10.25 + 1.75, 3.5f, 0.8f);
+	CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), SpringWeight(1.75f, 3.5f, 0.8f), 5e-3);
+	M.BeginFrame(0, 0, 10.25 + 3.6, 3.5f, 0.8f);
+	CHECK(M.CurrentWeight(Layer_Tall, 4, 4) == 0.0f);
 }
 
 int main() {
@@ -462,6 +500,8 @@ int main() {
 	FarMapCoversDrawDistance();
 	FarStampFallsOnCellCentres();
 	LiveInSkipsGapsBetweenStamps();
+	SlowWalkerTrailIsSmooth();
+	HeldStampHoldsThenSprings();
 	if (Failures == 0) std::printf("GrassTrailMap: all tests passed\n");
 	else std::printf("GrassTrailMap: %d failure(s)\n", Failures);
 	return Failures;

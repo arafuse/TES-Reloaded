@@ -136,13 +136,18 @@ void Map::ClipLiveSpans(int MinCell, int MaxCell) {
 
 float Map::AgeOf(uint16_t TimeValue) const {
 	float D = NowNValue - TimeValue / 65535.0f;
-	if (D < 0.0f) D += 1.0f;
+	D -= std::floor(D + 0.5f);
 	return D * kTimePeriod;
+}
+
+uint16_t Map::PressTime(float Hold) const {
+	float T = NowNValue + Hold / kTimePeriod;
+	return Quantise01(T - std::floor(T));
 }
 
 float Map::Weight(LayerId Id, uint16_t Peak, uint16_t TimeValue) const {
 	if (Peak == 0) return 0.0f;
-	float SpringAge = MaxF(AgeOf(TimeValue) - kStampHold, 0.0f);
+	float SpringAge = MaxF(AgeOf(TimeValue), 0.0f);
 	float W = SpringWeight(SpringAge, RecoveryValue, Id == Layer_Ground ? 0.0f : SpringinessValue);
 	return Peak / 65535.0f * W;
 }
@@ -158,7 +163,7 @@ void Map::SweepLayer(Layer& L) {
 			int Col = PosMod(Cell);
 			uint16_t* Texel = &L.Cells[((size_t)Row * kSize + Col) * 4];
 			if (Texel[2] == 0) continue;
-			if (AgeOf(Texel[3]) >= RecoveryValue + kStampHold) {
+			if (AgeOf(Texel[3]) >= RecoveryValue) {
 				Texel[0] = kNeutral;
 				Texel[1] = kNeutral;
 				Texel[2] = 0;
@@ -231,6 +236,7 @@ void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
 	int X1 = MinI(CellOf(S.X + Reach), OriginCellX + kSize - 1);
 	int Y0 = MaxI(CellOf(S.Y - Reach), OriginCellY);
 	int Y1 = MinI(CellOf(S.Y + Reach), OriginCellY + kSize - 1);
+	uint16_t NowT = PressTime(S.Hold);
 	for (int CY = Y0; CY <= Y1; ++CY) {
 		int Row = PosMod(CY);
 		for (int CX = X0; CX <= X1; ++CX) {
@@ -260,7 +266,6 @@ void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
 			int Col = PosMod(CX);
 			uint16_t* Texel = &L.Cells[((size_t)Row * kSize + Col) * 4];
 			uint16_t QPeak = Quantise01(Peak);
-			uint16_t NowT = Quantise01(NowNValue);
 			if (QPeak > 0) {
 				float Cur = Weight(Id, Texel[2], Texel[3]);
 				if (QPeak / 65535.0f >= Cur) {
