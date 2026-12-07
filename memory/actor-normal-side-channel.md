@@ -33,7 +33,14 @@ The sun pass and `reliefDepth` only take `y > 0` as relief.
 - Creatures and horses: `SLS2018` (ExtraShaders + ExtraShadersDialog) ← VS `SLS2013` rigid / `SLS2014`
   skinned, `SLS2019` (eyes) ← VS SLS2013. SLS2014 uses all 11 outputs and SLS2013 feeds the same PS,
   so BOTH pack: T1/T3/T4 `.w` + `TEXCOORD0.z`.
-- Interior multipass: `SLS2031` ← VS SLS2023 / SLS2024, `SKIN2006` ← VS SKIN2012 / SKIN2013: `TEXCOORD6`.
+- Interior multipass (actors touched by several lights): `SLS2031` ← VS SLS2023 / SLS2024, `SKIN2006` ←
+  VS SKIN2012 / SKIN2013: `TEXCOORD6`.
+- Interior single-pass (ambient + directional + one point light; the COMMON interior actor path):
+  `SLS2009` ← VS SLS2007 / SLS2008 (`TEXCOORD3`), `SLS2021` ← VS SLS2015 / SLS2016 (hands, helmets,
+  weapons, teeth; `TEXCOORD6`, the 11th output), `SKIN2002` (Skin, SkinVanilla) ← VS SKIN2004 /
+  SKIN2005 (`TEXCOORD3`). The SLS ones are the `InteriorActorShaders` set (ShaderManager.cpp), loaded
+  in EVERY interior cell including BehaveLikeExterior ones; `InteriorShadowShaders` unloads in those,
+  which is why they once drew stock and faceted. Play-tested: no new `[ShaderPairs]` mismatch there.
 - World normal in a VS: `mul(mul(ModelViewProj or SkinModelViewProj, float4(n, 0)), InvViewProj).xyz`.
 
 **Not covered (unmarked, flat-normal fallback, ground bias in the sun apply):** hair (`SM3006` →
@@ -67,6 +74,11 @@ stock decompile + mark) is the vanilla look with the mark.
 **Do not offset the lookup along the smooth normal.** A normal offset (tried at 1.5 cube texels) steps
 the cube lookup sideways onto the actor's own silhouette in the cube map, which is the faceted mesh,
 so the facets return near the terminator. At 0 every scene was smooth; Bias covers acne.
+
+**Diagnosing a faceted actor:** `POINT_SHADOW_DEBUG 4` colours the side channel (green accepted, black
+nothing written, yellow/orange/red/blue = written but depth-rejected by ratio); black on an actor means
+an uncovered pass. Then a `Develop.LogShaders` capture: `[ActorDraws]` lines carry `normalWriter`,
+`normalRoot`, `zwrite` per draw, and the header the root-set size and per-slot actor casters.
 
 **How to apply:** a new actor pass gets its writer by adding the PS to `ActorNormalPixelShaders` and
 emitting the normal from EVERY VS feeding it (find them with an `[ActorDraws]` capture) without moving
