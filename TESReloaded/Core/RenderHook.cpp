@@ -981,7 +981,10 @@ static void ArmActorDrawCapture() {
 	ActorShaderPairs.clear();
 	MismatchedShaderPairs.clear();
 	ActorDrawCount = 0;
-	Logger::Log("[ActorDraws] ==== capture start ====");
+	Logger::Log("[ActorDraws] ==== capture start: %d actor normal roots, point actor casters %d/%d/%d/%d ====",
+		(int)TheShadowManager->ActorNormalRoots.size(),
+		(int)TheShadowManager->CubeMapActorMap[0].size(), (int)TheShadowManager->CubeMapActorMap[1].size(),
+		(int)TheShadowManager->CubeMapActorMap[2].size(), (int)TheShadowManager->CubeMapActorMap[3].size());
 	if (NiNode* Node = Player->GetNode()) ActorDrawRoots.push_back({ Node, Player->refID, false });
 	if (Player->firstPersonNiNode) ActorDrawRoots.push_back({ Player->firstPersonNiNode, Player->refID, true });
 	if (Player->GetWorldSpace()) {
@@ -1047,14 +1050,16 @@ static void LogActorDraw(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiD
 	const char* Scene = *kIsRenderingWaterReflections ? "reflection" :
 		TheShaderManager->InMainScenePass ? "main" :
 		RenderManager::CurrentPass == RenderManager::PassNear ? "shell" : "other";
-	Logger::Log("[ActorDraws] %04d ref=%08X%s geo=%s VS=%s%s PS=%s%s skin=%d rootParent=%d blend=%d src=%d dst=%d zfunc=%d scene=%s wet=%.2f",
+	bool ZWrite = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) != 0;
+	Logger::Log("[ActorDraws] %04d ref=%08X%s geo=%s VS=%s%s PS=%s%s skin=%d rootParent=%d blend=%d src=%d dst=%d zfunc=%d scene=%s wet=%.2f normalWriter=%d normalRoot=%d zwrite=%d",
 		++ActorDrawCount, Root->RefID, Root->FirstPerson ? " (1st)" : "",
 		Geometry->m_pcName ? Geometry->m_pcName : "-",
 		VertexShader->ShaderName, VertexShader->ShaderProg ? "" : "(v)",
 		PixelShader->ShaderName, PixelShader->ShaderProg ? "" : "(v)",
 		SkinInstance ? 1 : 0, SkinInstance && SkinInstance->RootParent == Root->Root ? 1 : 0,
 		Blended ? 1 : 0, (int)RenderState->GetRenderState(D3DRS_SRCBLEND), (int)RenderState->GetRenderState(D3DRS_DESTBLEND),
-		(int)RenderState->GetRenderState(D3DRS_ZFUNC), Scene, GetDrawWetness(Geometry));
+		(int)RenderState->GetRenderState(D3DRS_ZFUNC), Scene, GetDrawWetness(Geometry),
+		PixelShader->isActorNormalWriter ? 1 : 0, TheShadowManager->IsActorNormalDraw(Geometry) ? 1 : 0, ZWrite ? 1 : 0);
 
 	for (ActorShaderPair& Pair : ActorShaderPairs) {
 		if (Pair.VertexShader == VertexShader && Pair.PixelShader == PixelShader) {

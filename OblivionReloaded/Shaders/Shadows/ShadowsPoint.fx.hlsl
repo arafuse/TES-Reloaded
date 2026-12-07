@@ -49,6 +49,9 @@ static const float bias = TESR_ShadowPointData.w;
 // 1 = cube coverage only: red where any slot's depth compare shadows the pixel, no light weighting.
 // 2 = light weighting only: the factor the pass would apply if every in-reach pixel were shadowed.
 // 3 = actor normals: the decoded smooth normal as colour where an actor wrote one, black elsewhere.
+// 4 = side channel state: green = actor normal accepted, black = no actor normal. A rejected actor
+//     normal shows its stored depth over this pixel's: yellow within 1%, orange within 10%, red more
+//     than 10% farther, blue more than 10% nearer, white = the pixel's own depth is not positive.
 #define POINT_SHADOW_DEBUG 0
 
 // Half the PCF kernel width in texels: a 4x4 kernel, read as a 5x5 texel grid.
@@ -240,6 +243,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 #if POINT_SHADOW_DEBUG == 3
 	return actor ? float4(N * 0.5f + 0.5f, 1.0f) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+#elif POINT_SHADOW_DEBUG == 4
+	if (actor) return float4(0.0f, 1.0f, 0.0f, 1.0f);
+	if (pom.y >= 0.0f) return float4(0.0f, 0.0f, 0.0f, 1.0f);
+	if (geometricDepth <= 0.0f) return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	float ratio = pom.x / geometricDepth;
+	if (abs(ratio - 1.0f) < 0.01f) return float4(1.0f, 1.0f, 0.0f, 1.0f);
+	if (abs(ratio - 1.0f) < 0.1f) return float4(1.0f, 0.5f, 0.0f, 1.0f);
+	return (ratio > 1.0f) ? float4(1.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f, 0.0f, 1.0f, 1.0f);
 #endif
 
 #if POINT_SHADOW_DEBUG == 1
