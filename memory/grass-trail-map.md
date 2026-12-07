@@ -1,6 +1,6 @@
 ---
 name: grass-trail-map
-description: CPU-written grass/shrub trail map (3 RGBA16 textures: tall, ground, shrub) plus a coarse far map (tall + shrub, no ground) out to the grass draw distance; layout, neutral encoding, 256 s time wrap and sweep, hold, ring rule, trail clock, upload, VS sampler binding via the device path, core test command
+description: CPU-written grass/shrub trail map (3 RGBA16 textures: tall, ground, shrub) plus a coarse far map (tall + shrub, no ground) out to the grass draw distance; layout, neutral encoding, signed 256 s time and sweep, per-stamp hold (stationary only), ring rule, trail clock, upload, VS sampler binding via the device path, core test command
 metadata:
   type: project
 ---
@@ -35,18 +35,22 @@ spans), because far actors scatter and one box would cover nearly every batch.
 - Cleared cells: R,G = **32768 (neutral)**, never 0. Shaders decode `v*2-1`, so a raw 0 is a push
   of (-1,-1). A cleared cell's time is kept (see sweep).
 
-**Time.** The press time is `frac(now / 256 s)` quantised to 16 bits, about 4 ms precision. The shader
-computes `age = frac(nowN - timeN) * 256` and the spring weight from it. `NowN()` is quantised to the
-stored 16-bit value, so equal-tick comparisons are exact. Recovery is clamped to `[0.05, 128]` s.
+**Time.** The press time is `frac((now + hold) / 256 s)` quantised to 16 bits, about 4 ms precision. Ages are
+SIGNED: CPU `AgeOf` and shader `GrassTrailAge` both compute `(frac(nowN - timeN + 0.5) - 0.5) * 256`, so a held
+press reads negative (full weight) until its hold ends. `NowN()` is quantised to the stored 16-bit value, so
+equal-tick comparisons are exact. Recovery is clamped to `[0.05, 64]` s (a quarter period) so the sweep
+neutralises an expired cell long before its signed age wraps negative and resurrects it.
 Because the time wraps every 256 s, a cell with time 0 would look like it was pressed just now and
 fall inside the spring window for `recovery` seconds after each wrap. Cleared cells keep their time
 and neutral vectors to avoid this.
 
-**Hold.** A press holds its full peak for `kStampHold` (0.1 s, mirrored as `GrassTrailHold` in
-`GrassTrail.hlsl`) before the spring starts; the sweep expires a cell at `recovery + hold`. Without it a
-standing actor's 33 ms restamp snaps a slightly recovered bend back to full every other frame, which
-reads as wind and collision fighting. A `static_assert` in `GrassTrail.cpp` ties the hold to the
-restamp interval; keep it if either changes.
+**Hold.** The hold is per stamp (`Source::Hold`), not part of the spring curve. A stationary actor (moved under
+0.05 units since the previous frame) restamps every 33 ms with `kStampHold` (0.1 s), so its press stays at full
+peak across the restamp gap; a `static_assert` in `GrassTrail.cpp` ties the hold to the restamp interval. A moving
+actor is stamped EVERY frame with no hold: it renders at age 0, so it needs none. Never hold a moving actor's
+press: a cell keeps one press, and a held press rejects the weaker stamps of an actor walking slowly away, so the
+trailing bend became a 5-10 Hz staircase (hold, decay, rewrite with a fresh hold, upward jump through the
+bilinear time blend). Fast walkers never hit it because their influence falls faster than the spring.
 
 **Sweep.** Per row the map keeps a live flag and the live cell span. Each BeginFrame visits 8 rows per
 layer (`kSweepRowsPerFrame`). In a live row it checks every live cell's own age and neutralises each cell
@@ -64,8 +68,8 @@ blend stays correct.
 **Stamping.** A cell takes the new stamp only if its new peak is at least its current weight
 (`peak x spring(age)`). Stampers are the player plus up to 128 living actors within the grass `MaxDistance`,
 not view-culled, nearest first (collected in `ShaderManager`'s grass constant update). A stationary
-stamper is skipped when it moved less than 2 units and its last stamp is under 33 ms old (per-RefId
-cache, capped at 256 entries). A teleport (over 1024 units) or a worldspace change resets both maps.
+stamper (see Hold) is skipped while its last stamp is under 33 ms old (per-RefId previous-frame position and
+stamp time, capped at 256 entries); a moving one is stamped every frame. A teleport (over 1024 units) or a worldspace change resets both maps.
 The separate view-culled `GrassCollisionSources` list (player + nearest NPCs) is read only by GrassCover
 (player slot) and TreeCover (non-empty check).
 
@@ -79,7 +83,7 @@ NULL worldspace `Update` clears the trail once and returns, so a return to an ex
 band only while their chunks overlap (within one chunk), and a band splits into one rectangle per column run,
 so distant actors upload separately instead of as a near-full-width band. Rectangles are copied into one of
 3 round-robin SYSTEMMEM staging textures per layer (a non-discard lock on a surface the GPU still reads
-stalls on DXVK), then to the default texture with `UpdateSurface`. Standing actors restamp at most every
+stalls on DXVK), then to the default texture with `UpdateSurface`. Stationary actors restamp at most every
 33 ms, so a "stationary" scene still uploads small rectangles. `LiveBounds` (padded by half a cell for the
 bilinear footprint, clipped to the window) is computed once per frame at the end of `Update` and cached;
 `TallReaches` and `GroundReaches` test a batch's instance bounds against the cache, and the batch's
