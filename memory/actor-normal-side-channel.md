@@ -75,6 +75,14 @@ stock decompile + mark) is the vanilla look with the mark.
 the cube lookup sideways onto the actor's own silhouette in the cube map, which is the faceted mesh,
 so the facets return near the terminator. At 0 every scene was smooth; Bias covers acne.
 
+**Curved statics still facet (accepted, 2026-12-06):** statics are never marked, so a rounded low-poly
+static inside a REAL point shadow (seen: a bedroll, `SleepingMat01`) is weighted by the flat depth normal
+and steps per triangle. Not bias (no `[Point] Bias` value removes it); `POINT_SHADOW_DEBUG 5` (raw cube
+coverage, no facing skip) shows one smooth shadow. Fix options if ever wanted: mark statics too (writer
+outputs in every static shader, a way for the sun apply to tell them from actors) or screen-space
+smoothing of the rebuilt normal. Mode 1's facing skip paints ANY shadow on a curved mesh per triangle,
+so read mode 5 before blaming the cube or bias.
+
 **Diagnosing a faceted actor:** `POINT_SHADOW_DEBUG 4` colours the side channel (green accepted, black
 nothing written, yellow/orange/red/blue = written but depth-rejected by ratio); black on an actor means
 an uncovered pass. Then a `Develop.LogShaders` capture: `[ActorDraws]` lines carry `normalWriter`,
