@@ -8,6 +8,10 @@
 // TESR_GroundcoverPressParams.y is zero for every draw that is not groundcover. The press, its pull
 // and its recovery come from one fetch of the grass trail map (see GrassTrail.hlsl).
 
+// World units a sample may rise past the model's top before it counts as above it. Leaves lying at
+// the top interpolate to just over it, and an exact compare would discard them in flickering speckle.
+static const float GroundcoverTopSlack = 0.01;
+
 // Pos          : world XY (xy) and model-space height (z) of the pixel
 // PosDx, PosDy : screen-space derivatives of Pos
 // UvDx, UvDy   : screen-space derivatives of the diffuse UV
@@ -38,6 +42,6 @@ float2 GroundcoverPressOffset(float3 Pos, float3 PosDx, float3 PosDy, float2 UvD
     // Edge-on cards have no usable plane, so the warp fades out on them.
     step *= smoothstep(0.01, 0.05, det / max(a * c, 1e-30));
 
-    Above = Pos.z + PosDx.z * step.x + PosDy.z * step.y > TESR_GroundcoverPressParams.w ? 1.0 : 0.0;
+    Above = Pos.z + PosDx.z * step.x + PosDy.z * step.y > TESR_GroundcoverPressParams.w + GroundcoverTopSlack ? 1.0 : 0.0;
     return UvDx * step.x + UvDy * step.y;
 }
