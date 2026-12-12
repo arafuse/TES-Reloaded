@@ -12,6 +12,7 @@ float4 LightPosition[3] : register(c16);
 float4 FogParam : register(c23);
 float3 FogColor : register(c24);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c34);
+#include "Includes/ActorNormal.hlsl"
 
 // Registers:
 //
@@ -48,6 +49,7 @@ struct VS_OUTPUT {
     float3 texcoord_1 : TEXCOORD1;
     float3 texcoord_2 : TEXCOORD2;
     float4 texcoord_4 : TEXCOORD4;
+    float4 ActorNormal : TEXCOORD3;
 	float4 texcoord_7 : TEXCOORD7;
 };
 
@@ -80,6 +82,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.texcoord_4.w = 0.5;
     OUT.texcoord_4.xyz = compress(lit0.xyz / LightPosition[1].w);	// [-1,+1] to [0,1]
 	OUT.texcoord_7 = r1;
+    OUT.ActorNormal = ActorNormalData(mul(mul(ModelViewProj, float4(IN.LNORMAL.xyz, 0.0f)), TESR_InvViewProjectionTransform).xyz, r0.w);
     return OUT;
 	
 };

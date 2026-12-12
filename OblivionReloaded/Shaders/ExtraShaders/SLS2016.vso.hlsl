@@ -15,6 +15,7 @@ float4 LightPosition[3] : register(c16);
 row_major float4x4 SkinModelViewProj : register(c1);
 row_major float4x4 ModelViewProj : register(c96);
 row_major float4x4 TESR_InvViewProjectionTransform : register(c34);
+#include "Includes/ActorNormal.hlsl"
 //
 //
 // Registers:
@@ -60,6 +61,7 @@ struct VS_OUTPUT {
     float3 texcoord_3 : TEXCOORD3;
     float3 texcoord_4 : TEXCOORD4;
     float4 texcoord_5 : TEXCOORD5;
+    float4 ActorNormal : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
 };
 
@@ -159,6 +161,7 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.texcoord_5.xyz = compress(lit5.xyz / LightPosition[1].w);    OUT.texcoord_7 = r1;	// [-1,+1] to [0,1]
 
 
+    OUT.ActorNormal = ActorNormalData(mul(mul(SkinModelViewProj, float4(q49.xyz, 0.0f)), TESR_InvViewProjectionTransform).xyz, OUT.position.w);
     return OUT;
 };
 

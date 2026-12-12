@@ -24,7 +24,10 @@
 #define CurrentBlend *WaterBlend
 #define TerrainShaders "SLS2001.vso SLS2001.pso SLS2064.vso SLS2068.pso SLS2042.vso SLS2048.pso SLS2043.vso SLS2049.pso"
 #define ExteriorExtraShaders "SM3LL003.pso SM3002.vso"
-#define InteriorShadowShaders "SLS2022.pso SLS2021.pso SLS2016.vso SLS2015.vso SLS2015.pso SLS2012.vso SLS2011.vso SLS2010.pso SLS2008.vso SLS2007.vso SLS2002.vso SLS2002.pso SLS2000.vso SLS2000.pso SLS1006.vso SLS1005.vso SLS1004.pso SLS1S006.vso SLS1S005.vso SLS1003.pso SLS2009.pso SM3002.vso SM3001.vso SM3001.pso SM3000.vso SM3LL003.pso SM3LL001.pso SM3LL000.pso"
+#define InteriorShadowShaders "SLS2022.pso SLS2015.pso SLS2012.vso SLS2011.vso SLS2010.pso SLS2002.vso SLS2002.pso SLS2000.vso SLS2000.pso SLS1006.vso SLS1005.vso SLS1004.pso SLS1S006.vso SLS1S005.vso SLS1003.pso SM3002.vso SM3001.vso SM3001.pso SM3000.vso SM3LL003.pso SM3LL001.pso SM3LL000.pso"
+// Single-pass interior actor passes that write the actor normal side channel. Loaded in every interior
+// cell, BehaveLikeExterior ones included, unlike InteriorShadowShaders.
+#define InteriorActorShaders "SLS2007.vso SLS2008.vso SLS2009.pso SLS2015.vso SLS2016.vso SLS2021.pso"
 #define ExteriorDialogShaders "SLS2003.pso SLS2018.pso SLS2039.pso SKIN2001.pso SKIN2003.pso SKIN2007.pso"
 #define BloodShaders "GDECALS.vso GDECAL.pso SLS2040.vso SLS2046.pso"
 #elif defined(SKYRIM)
@@ -1194,6 +1197,7 @@ ShaderManager::ShaderManager() {
 
 	Logger::Log("Starting the shaders manager...");
 	TheShaderManager = this;
+	InteriorActorState = -1;
 
 	float UAdj, VAdj;
 	void* VertexPointer;
@@ -1390,6 +1394,14 @@ void ShaderManager::UpdateShaderStates() {
 			CreateShader("InteriorShadows");
 		}
 
+	}
+
+	TESObjectCELL* Cell = Player->parentCell;
+	SInt8 InInterior = (Cell && !Cell->worldSpace) ? 1 : 0;
+	if (InInterior != InteriorActorState) {
+		InteriorActorState = InInterior;
+		if (InInterior) CreateShader("InteriorActors");
+		else DisposeShader("InteriorActors");
 	}
 
 }
@@ -2876,6 +2888,16 @@ void ShaderManager::CreateShader(const char* Name) {
 			}
 		}
 	}
+	else if (!strcmp(Name, "InteriorActors")) {
+		for (int i = 0; i < 130; i++) {
+			NiD3DVertexShaderEx* VS = ShadowLightVertexShaders[i];
+			if (VS && !VS->ShaderProg && strstr(InteriorActorShaders, VS->ShaderName)) LoadShader(VS);
+		}
+		for (int i = 0; i < 130; i++) {
+			NiD3DPixelShaderEx* PS = ShadowLightPixelShaders[i];
+			if (PS && !PS->ShaderProg && strstr(InteriorActorShaders, PS->ShaderName)) LoadShader(PS);
+		}
+	}
 	else if (!strcmp(Name, "ExteriorExtraShaders")) {
 		for (int i = 0; i < 20; i++) {
 			NiD3DPixelShaderEx* PS = SM3LLPixelShaders[i];
@@ -3097,6 +3119,16 @@ void ShaderManager::DisposeShader(const char* Name) {
 				PS->ShaderHandle = PS->ShaderHandleBackup;
 				delete PS->ShaderProg; PS->ShaderProg = NULL;
 			}
+		}
+	}
+	else if (!strcmp(Name, "InteriorActors")) {
+		for (int i = 0; i < 130; i++) {
+			NiD3DVertexShaderEx* VS = ShadowLightVertexShaders[i];
+			if (VS && VS->ShaderProg && strstr(InteriorActorShaders, VS->ShaderName)) UnloadShader(VS);
+		}
+		for (int i = 0; i < 130; i++) {
+			NiD3DPixelShaderEx* PS = ShadowLightPixelShaders[i];
+			if (PS && PS->ShaderProg && strstr(InteriorActorShaders, PS->ShaderName)) UnloadShader(PS);
 		}
 	}
 	else if (!strcmp(Name, "ExteriorDialog")) {

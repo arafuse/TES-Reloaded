@@ -56,16 +56,20 @@ struct VS_OUTPUT {
     float3 CameraDir : TEXCOORD6_centroid;
     float3 Color : COLOR0;
     float4 Fog : COLOR1;
+    float4 ActorNormal : TEXCOORD3;
     float4 texcoord_7 : TEXCOORD7;
 };
 
 struct PS_OUTPUT {
     float4 Color : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 // Code:
 
 #include "includes/Skin.hlsl"
+
+#include "../ExtraShaders/Includes/ActorNormal.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
     PS_OUTPUT OUT;
@@ -119,6 +123,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.Color.a = r0.w * AmbientColor.a;
     OUT.Color.rgb = q13;
 
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
     return OUT;
 };
 

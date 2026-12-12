@@ -27,11 +27,12 @@ const int   kSweepRowsPerFrame = 8;
 const float kPullScale = 32.0f;
 /// Lower clamp of the recovery time in seconds.
 const float kMinRecovery = 0.05f;
-/// Upper clamp of the recovery time in seconds.
-const float kMaxRecovery = kTimePeriod * 0.5f;
-/// Seconds a press holds its full peak before the spring starts. It must cover a standing actor's
-/// restamp interval, or every restamp snaps a slightly recovered bend back to full (visible jitter).
-/// Mirrored by GrassTrailHold in GrassTrail.hlsl.
+/// Upper clamp of the recovery time in seconds. Ages are signed (a held press is dated in the future), so an
+/// expired cell must be swept long before its age reaches half the period and wraps negative.
+const float kMaxRecovery = kTimePeriod * 0.25f;
+/// Hold, in seconds, of a stationary actor's restamp: it must cover the restamp interval, or every restamp
+/// snaps a slightly recovered bend back to full (visible jitter). Moving actors are stamped every frame with
+/// no hold, because a held press rejects the weaker stamps of an actor walking slowly away from it.
 const float kStampHold = 0.1f;
 
 /// Trail layers: tall grass bending, ground cover pressing, and shrub bending (TreeCollision), which
@@ -43,8 +44,9 @@ float SpringWeight(float Age, float Recovery, float Springiness);
 /// Angular frequency of the spring for a springiness in [0, 1].
 float SpringOmega(float Springiness);
 
-/// An actor stamping the trail: world position and the radius it affects each layer to; a radius of 0 skips that layer.
-struct Source { float X, Y, TallRadius, GroundRadius, ShrubRadius; };
+/// An actor stamping the trail: world position, the radius it affects each layer to (0 skips that layer), and
+/// the seconds the press holds its full peak before springing back (0 for an actor stamped again next frame).
+struct Source { float X, Y, TallRadius, GroundRadius, ShrubRadius, Hold; };
 /// Half-open rectangle of texture cells.
 struct Rect { int X0, Y0, X1, Y1; };
 /// World-space axis-aligned bounds.
@@ -82,7 +84,8 @@ public:
 	float OriginX() const;
 	/// World Y of the window corner.
 	float OriginY() const;
-	/// Quantised current time fraction in [0, 1], the value the shader receives.
+	/// Quantised current time fraction in [0, 1], the value the shader receives. A press is stored at this
+	/// time plus its hold.
 	float NowN() const;
 	/// Clamped recovery time in seconds.
 	float Recovery() const;
@@ -109,6 +112,7 @@ private:
 	void MarkDirty(Layer& L, int Row, int Col);
 	void SweepLayer(Layer& L);
 	float AgeOf(uint16_t TimeValue) const;
+	uint16_t PressTime(float Hold) const;
 	float Weight(LayerId Id, uint16_t Peak, uint16_t TimeValue) const;
 	void StampLayer(LayerId Id, const Source& S, float Radius);
 	bool InWindow(int CellX, int CellY) const;

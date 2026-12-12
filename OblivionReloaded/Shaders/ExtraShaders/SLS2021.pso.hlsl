@@ -48,6 +48,7 @@ struct VS_OUTPUT {
     float3 texcoord_2 : TEXCOORD2_centroid;			// partial precision
     float3 texcoord_3 : TEXCOORD3_centroid;			// partial precision
     float3 texcoord_4 : TEXCOORD4_centroid;			// partial precision
+    float4 ActorNormal : TEXCOORD6;
     float4 texcoord_5 : TEXCOORD5;    float4 texcoord_7 : TEXCOORD7;			// partial precision
     float3 color_0 : COLOR0;
     float4 color_1 : COLOR1;
@@ -55,10 +56,13 @@ struct VS_OUTPUT {
 
 struct PS_OUTPUT {
     float4 color_0 : COLOR0;
+    float4 ActorNormal : COLOR1;
 };
 
 
 // Code:
+
+#include "Includes/ActorNormal.hlsl"
 
 PS_OUTPUT main(VS_OUTPUT IN) {
     PS_OUTPUT OUT;
@@ -102,6 +106,7 @@ PS_OUTPUT main(VS_OUTPUT IN) {
     OUT.color_0.a = r0.w * AmbientColor.a;			// partial precision
     OUT.color_0.rgb = (Toggles.y <= 0.0 ? q23.xyz : lerp(q23.xyz, IN.color_1.rgb, IN.color_1.a));			// partial precision
 
+    OUT.ActorNormal = ActorNormalOutput(IN.ActorNormal);
     return OUT;
 };
 

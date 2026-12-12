@@ -63,6 +63,11 @@ the player's z (terrain).
 96, 129, 246 model units. Most types are taller than a crouched torso (`kTreeCoverTorsoHeight` 50),
 so a plain "top above torso" test counts nearly all grass as cover.
 
+**Groundcover models are nearly flat** (top 4.3–7.6 over a ~90-unit half-width), so many leaves lie
+exactly at the model's top. Never compare a pixel's interpolated model height against that top
+exactly: rounding flips it per pixel and frame. The groundcover press's discard test did, and showed
+flickering see-through speckle in patches; it now needs `GroundcoverTopSlack` (0.01 units) past the top.
+
 **Scan cost:** walking EVERY batch and instance takes 0.09–0.21 ms; cull batches by footprint first.
 `GrassCover.cpp` (sneak cover from grass) reads batches on the main thread after DrawGrass and
 publishes a snapshot for the detection hooks, as TreeCover.cpp does ([[sneak-detection-formula]]),

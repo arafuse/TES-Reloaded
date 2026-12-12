@@ -49,6 +49,11 @@ static const float bias = TESR_ShadowPointData.w;
 // 1 = cube coverage only: red where any slot's depth compare shadows the pixel, no light weighting.
 // 2 = light weighting only: the factor the pass would apply if every in-reach pixel were shadowed.
 // 3 = actor normals: the decoded smooth normal as colour where an actor wrote one, black elsewhere.
+// 4 = side channel state: green = actor normal accepted, black = no actor normal. A rejected actor
+//     normal shows its stored depth over this pixel's: yellow within 1%, orange within 10%, red more
+//     than 10% farther, blue more than 10% nearer, white = the pixel's own depth is not positive.
+// 5 = raw cube coverage: as 1, but without skipping pixels whose normal faces away from the light, so
+//     a shadow shows its true extent independent of the receiver's triangles.
 #define POINT_SHADOW_DEBUG 0
 
 // Half the PCF kernel width in texels: a 4x4 kernel, read as a 5x5 texel grid.
@@ -204,14 +209,14 @@ float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum,
 	return geometry * float2(lum * (1.0f - lit), fullLum);
 }
 
-#if POINT_SHADOW_DEBUG == 1
+#if POINT_SHADOW_DEBUG == 1 || POINT_SHADOW_DEBUG == 5
 // Raw PCF lit fraction of one slot, 1 where its shadow does not apply.
 float SlotLitDebug(samplerCUBE cubeMap, float4 lightPos, float3 pixelPos, float3 N)
 {
 	float3 dir = pixelPos - lightPos.xyz;
 	float len = length(dir);
 	if (lightPos.w == 0.0f || len >= lightPos.w || len < 0.001f) return 1.0f;
-	if (PointGeometry(-dir, lightPos.w, N) <= 0.0f) return 1.0f;
+	if (POINT_SHADOW_DEBUG == 1 && PointGeometry(-dir, lightPos.w, N) <= 0.0f) return 1.0f;
 	return CubeLitFraction(cubeMap, float3(dir.x, dir.y, -dir.z), len / lightPos.w);
 }
 #endif
@@ -240,9 +245,17 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 #if POINT_SHADOW_DEBUG == 3
 	return actor ? float4(N * 0.5f + 0.5f, 1.0f) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+#elif POINT_SHADOW_DEBUG == 4
+	if (actor) return float4(0.0f, 1.0f, 0.0f, 1.0f);
+	if (pom.y >= 0.0f) return float4(0.0f, 0.0f, 0.0f, 1.0f);
+	if (geometricDepth <= 0.0f) return float4(1.0f, 1.0f, 1.0f, 1.0f);
+	float ratio = pom.x / geometricDepth;
+	if (abs(ratio - 1.0f) < 0.01f) return float4(1.0f, 1.0f, 0.0f, 1.0f);
+	if (abs(ratio - 1.0f) < 0.1f) return float4(1.0f, 0.5f, 0.0f, 1.0f);
+	return (ratio > 1.0f) ? float4(1.0f, 0.0f, 0.0f, 1.0f) : float4(0.0f, 0.0f, 1.0f, 1.0f);
 #endif
 
-#if POINT_SHADOW_DEBUG == 1
+#if POINT_SHADOW_DEBUG == 1 || POINT_SHADOW_DEBUG == 5
 	float debugLit = min(min(SlotLitDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos, N),
 	                         SlotLitDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos, N)),
 	                     min(SlotLitDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N),
