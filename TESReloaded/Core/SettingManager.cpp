@@ -103,7 +103,7 @@ SettingManager::SettingManager() {
 	GetPrivateProfileStringA("Main", "FarPlaneDistance", "400000.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.FarPlaneDistance = atof(value);
 	SettingsMain.Main.NearShellEnabled = GetPrivateProfileIntA("Main", "NearShellEnabled", 1, Filename);
-	GetPrivateProfileStringA("Main", "NearShellBoundary", "15.0", value, SettingStringBuffer, Filename);
+	GetPrivateProfileStringA("Main", "NearShellBoundary", "50.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.NearShellBoundary = atof(value);
 	// Fraction of each screen axis the volumetric-light ray-march covers; clamped
 	// since 0 clips the march away and > 1 runs it off the buffer.
