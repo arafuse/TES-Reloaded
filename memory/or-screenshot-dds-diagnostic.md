@@ -34,6 +34,10 @@ R 0xff0000 / G 0xff00 / B 0xff (BGRA bytes), so read `'<I'` per pixel at `128 + 
 out the channels. Debug views that write exact 0/1 per channel survive this; fractional values come
 back quantized to /255.
 
+The capture can also be 10-bit (32 bpp, header masks R 0x3FF / G 0xFFC00 / B 0x3FF00000). Those
+masks are WRONG: the low 10 bits are BLUE and bits 20-29 red (A2R10G10B10). A colour-coded debug view
+proves it: pure red comes back as 0x3FF00000. Check with a known colour before trusting channels.
+
 `array.array` has no `'e'` typecode - use `struct`. To *look* at it, write a PNG with `zlib` +
 `struct` (gamma 1/2.2) and open it with the Read tool; scale a crop up 6x to inspect a 1px artifact.
 Exact per-channel deltas at an edge can name a leaking buffer and its bilinear weight outright, where
