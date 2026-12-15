@@ -1677,8 +1677,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 			RenderManager::ApplyPass(RenderManager::PassFull);
 
 			if (Debug) {
-				Logger::Log("[NearShell] n=%.3f M=%.3f F=%.1f shellDraws=%d skipShell=%d",
-					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::RealFar,
+				Logger::Log("[NearShell] n=%.4f M=%.3f shellFar=%.4f F=%.1f shellDraws=%d skipShell=%d",
+					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::ShellFar, RenderManager::RealFar,
 					RenderManager::ShellDraws, Debug == 2 ? 1 : 0);
 			}
 		}

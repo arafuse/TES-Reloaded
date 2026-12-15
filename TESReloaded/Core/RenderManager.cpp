@@ -10,6 +10,7 @@
 RenderManager::ScenePass	RenderManager::CurrentPass		= RenderManager::PassFull;
 bool						RenderManager::ShellActive		= false;
 float						RenderManager::ShellBoundary	= 0.0f;
+float						RenderManager::ShellFar			= 0.0f;
 float						RenderManager::RealNear			= 0.0f;
 float						RenderManager::RealFar			= 0.0f;
 int							RenderManager::ShellDraws		= 0;
@@ -44,6 +45,17 @@ void RenderManager::UpdateNearShell() {
 
 	ShellActive = RealNear > 0.0f && RealNear < ShellBoundary && ShellBoundary < RealFar;
 
+	// Solves depth(M) = 1 - ShellOverlapUlps * 2^-24 for the far plane of an (n, far) row. Capped at
+	// 1% past M: a near plane too small to resolve those steps at M would push it out without bound.
+	ShellFar = ShellBoundary;
+	if (ShellActive) {
+		double n = RealNear;
+		double M = ShellBoundary;
+		double Gap = ShellOverlapUlps / 16777216.0;
+		double Denom = n - Gap * M;
+		ShellFar = (float)(Denom > 0.0 ? min((1.0 - Gap) * M * n / Denom, M * 1.01) : M * 1.01);
+	}
+
 }
 
 // Switches the camera into a pass. Frustum only - the depth range is deliberately never touched;
@@ -63,7 +75,7 @@ void RenderManager::ApplyPass(ScenePass Pass) {
 	if (Pass == PassFar)
 		Near = ShellBoundary;
 	else if (Pass == PassNear)
-		Far = ShellBoundary;
+		Far = ShellFar;
 
 	Camera->Frustum.Near = Near;
 	Camera->Frustum.Far = Far;
@@ -90,7 +102,7 @@ void RenderManager::ApplyPass(ScenePass Pass) {
 // At PassNear this row is (n, M), but any raw shader that samples TESR_DepthBuffer during the shell
 // is reading the FAR pass's resolve, which is encoded (M, F). One matrix cannot serve both: the
 // shell MUST rasterise with (n, M) (an (M, F) row puts every shell vertex behind the near plane and
-// nothing draws at all - measured, via the NearShellDebug=3 probe, as near water vanishing
+// nothing draws at all - measured, via a since-removed NearShellDebug probe, as near water vanishing
 // entirely), and TESR_ProjectionTransform is a live pointer to this same matrix. Depth-buffer
 // consumers therefore read TESR_DepthProjectionTransform (DepthProjMatrix) instead, which always
 // carries the buffer's own encoding. See SetupSceneCamera.
@@ -101,7 +113,7 @@ void RenderManager::StampPassProjection(D3DMATRIX* Proj) {
 	if (CurrentPass == PassFar)
 		DepthRow(ShellBoundary, RealFar, &Proj->_33, &Proj->_43);
 	else if (CurrentPass == PassNear)
-		DepthRow(RealNear, ShellBoundary, &Proj->_33, &Proj->_43);
+		DepthRow(RealNear, ShellFar, &Proj->_33, &Proj->_43);
 
 }
 
@@ -111,7 +123,7 @@ void RenderManager::SetupShellDepthCamera() {
 	CurrentPass = PassFull;
 	SetupSceneCamera();
 	CurrentPass = Pass;
-	if (ShellActive) DepthRow(RealNear, ShellBoundary, &DepthProjMatrix._33, &DepthProjMatrix._43);
+	if (ShellActive) DepthRow(RealNear, ShellFar, &DepthProjMatrix._33, &DepthProjMatrix._43);
 
 }
 

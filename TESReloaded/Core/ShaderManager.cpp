@@ -1233,6 +1233,9 @@ ShaderManager::ShaderManager() {
 	ShellFlattenVertexShader = NULL;
 	ShellFlattenPixelShader = NULL;
 	ShellCopyPixelShader = NULL;
+	ShellSeamDebugPixel = NULL;
+	ShellSeamDebugPixelShader = NULL;
+	ShellSeamDebugFailed = false;
 	ShellFlattenFailed = false;
 	CachedStateBlock = NULL;
 	CachedStateBlockDevice = NULL;
@@ -3602,6 +3605,9 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 
 	EffectProfileChainEnd(); // exclude the (rare) screenshot save below from timing
 
+	// After the chain, so no effect repaints the pixels it marks, and before the screenshot.
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug == 3) RenderShellSeamDebug(RenderTarget);
+
 	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) {
 		char Filename[MAX_PATH];
 		char Name[80];
@@ -4367,6 +4373,79 @@ void ShaderManager::FlattenShellDepthInto(IDirect3DTexture9* Target, IDirect3DSu
 	Device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
 
 	Device->SetTexture(0, NULL);
+	RestoreTargets(Device, CachedStateBlock, PrevRenderTarget, PrevDepthSurface);
+
+}
+
+// Develop.NearShellDebug = 3: replaces the frame with a map of which pass drew each pixel, to find
+// cracks along the near-shell boundary (colours in ShellSeamDebug.pso.hlsl). Reads the coverage
+// resolve FlattenShellDepth took after the last shell draw and the flattened far-pass depth, which
+// is untouched wherever the shell drew nothing.
+void ShaderManager::RenderShellSeamDebug(IDirect3DSurface9* RenderTarget) {
+
+	if (!RenderManager::ShellActive || !RenderManager::ShellDraws) return;
+	if (ShellFlattenFailed || ShellSeamDebugFailed || !ShellMaskTexture || !ShellFlattenVertexShader) return;
+	if (!EffectVertex || !RenderTarget || !TheRenderManager->DepthTexture) return;
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	if (!ShellSeamDebugPixelShader) {
+		ShellSeamDebugPixel = new ShaderRecord();
+		if (ShellSeamDebugPixel->LoadShader("ShellSeamDebug.pso")) Device->CreatePixelShader((const DWORD*)ShellSeamDebugPixel->Function, &ShellSeamDebugPixelShader);
+		if (!ShellSeamDebugPixelShader) {
+			delete ShellSeamDebugPixel;
+			ShellSeamDebugPixel = NULL;
+			ShellSeamDebugFailed = true;
+			Logger::Log("ERROR: ShellSeamDebug.pso not loaded. NearShellDebug = 3 is disabled - enable CompileShaders once to build it.");
+			return;
+		}
+	}
+
+	IDirect3DSurface9* PrevRenderTarget = NULL;
+	IDirect3DSurface9* PrevDepthSurface = NULL;
+	if (FAILED(Device->GetRenderTarget(0, &PrevRenderTarget)) || !PrevRenderTarget) return;
+	if (FAILED(Device->GetDepthStencilSurface(&PrevDepthSurface))) { PrevRenderTarget->Release(); return; }
+	if (!CaptureDeviceState()) {
+		PrevRenderTarget->Release();
+		if (PrevDepthSurface) PrevDepthSurface->Release();
+		return;
+	}
+
+	UnbindAllTextures(Device);
+	Device->SetRenderTarget(0, RenderTarget);
+	Device->SetDepthStencilSurface(NULL);
+	Device->SetVertexShader(ShellFlattenVertexShader);
+	Device->SetPixelShader(ShellSeamDebugPixelShader);
+	Device->SetTexture(0, ShellMaskTexture);
+	Device->SetTexture(1, TheRenderManager->DepthTexture);
+	for (DWORD s = 0; s < 2; s++) {
+		Device->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+		Device->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+		Device->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+		Device->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+		Device->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+		Device->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
+	}
+	Device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	D3DXVECTOR4 SeamData[2] = {
+		D3DXVECTOR4(RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::RealFar, 2.0f),
+		D3DXVECTOR4(RenderManager::ShellClearDepth, RenderManager::ShellCoveredMax, RenderManager::ShellFar, 0.0f),
+	};
+	Device->SetPixelShaderConstantF(0, (const float*)SeamData, 2);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
+	Device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
+
+	Device->SetTexture(0, NULL);
+	Device->SetTexture(1, NULL);
 	RestoreTargets(Device, CachedStateBlock, PrevRenderTarget, PrevDepthSurface);
 
 }

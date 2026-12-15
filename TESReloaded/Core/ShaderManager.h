@@ -509,6 +509,7 @@ public:
 	bool					CreateShellMask();		 // ShellMaskTexture, shared by the flatten and the capture
 	bool					CreateShellQuadVertexShader(); // ShellFlatten.vso, likewise shared
 	bool					CreateShellFlatten(IDirect3DTexture9* Target, IDirect3DSurface9** TargetSurface); // lazily builds what the flatten needs; false = feature stays off
+	void					RenderShellSeamDebug(IDirect3DSurface9* RenderTarget); // Develop.NearShellDebug = 3: paints each pixel by the pass that drew it, over the finished chain
 	bool					CreateShellCopy();		 // lazily builds what the masked capture needs; false = caller falls back to a blind blit
 	bool					CaptureDeviceState();	 // snapshot the full device state into CachedStateBlock; false = unavailable, caller must bail
 	void					ProfileBlitToSource(IDirect3DSurface9* RenderTarget); // counted scene->SourceSurface copy
@@ -645,6 +646,9 @@ public:
 	ShaderRecord*			ShellCopyPixel;
 	IDirect3DVertexShader9*	ShellFlattenVertexShader;	// shared: the flatten quad and the masked colour copy use the same one
 	IDirect3DPixelShader9*	ShellFlattenPixelShader;
+	ShaderRecord*			ShellSeamDebugPixel;
+	IDirect3DPixelShader9*	ShellSeamDebugPixelShader;	// NearShellDebug = 3 view; built on first use
+	bool					ShellSeamDebugFailed;		// its shader is missing, so the view stays off
 	IDirect3DPixelShader9*	ShellCopyPixelShader;		// masked TESR_RenderedBuffer capture (CaptureShellRenderedBuffer)
 	bool					ShellFlattenFailed;			// latched on the first failure so it is not retried per frame;
 														// SHARED by both flatten targets - see CreateShellFlatten for why
