@@ -21,6 +21,9 @@ bool ShadowOutputsFactor = true;
 
 float4x4 TESR_ViewTransform;
 float4x4 TESR_ProjectionTransform;
+// Decodes the depth sampled below: (M, F) in the far pass, (n, M) when the apply runs over the near shell.
+float4x4 TESR_DepthProjectionTransform;
+float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
 float4 TESR_ShadowPointData;      // x = shadow strength scale, z = 1 / cube map size, w = depth bias
 float4 TESR_ShadowLightLuminance; // one component per slot (x=0..w=3): luma(Diff) * Dimmer * fade
 float4 TESR_ReciprocalResolution;
@@ -38,8 +41,8 @@ samplerCUBE TESR_ShadowCubeMapBuffer2 : register(s4) = sampler_state { ADDRESSU 
 samplerCUBE TESR_ShadowCubeMapBuffer3 : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_POMDepthBuffer : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
-static const float nearZ = TESR_ProjectionTransform._43 / TESR_ProjectionTransform._33;
-static const float farZ = (TESR_ProjectionTransform._33 * nearZ) / (TESR_ProjectionTransform._33 - 1.0f);
+static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
+static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
 static const float Zmul = nearZ * farZ;
 static const float Zdiff = farZ - nearZ;
 static const float texelSize = TESR_ShadowPointData.z;
@@ -54,6 +57,9 @@ static const float bias = TESR_ShadowPointData.w;
 //     than 10% farther, blue more than 10% nearer, white = the pixel's own depth is not positive.
 // 5 = raw cube coverage: as 1, but without skipping pixels whose normal faces away from the light, so
 //     a shadow shows its true extent independent of the receiver's triangles.
+// 6 = cube face and reach: the first slot in reach colours the pixel by the cube face it samples
+//     (+X red, -X dark red, +Y green, -Y dark green, +Z blue, -Z dark blue), darkened to a third where
+//     its raw compare shadows it; black where no slot reaches.
 #define POINT_SHADOW_DEBUG 0
 
 // Half the PCF kernel width in texels: a 4x4 kernel, read as a 5x5 texel grid.
@@ -221,12 +227,30 @@ float SlotLitDebug(samplerCUBE cubeMap, float4 lightPos, float3 pixelPos, float3
 }
 #endif
 
+#if POINT_SHADOW_DEBUG == 6
+// Face colour of one slot's lookup, darkened where shadowed; a = 0 when the slot does not reach.
+float4 SlotFaceDebug(samplerCUBE cubeMap, float4 lightPos, float3 pixelPos)
+{
+	float3 dir = pixelPos - lightPos.xyz;
+	float len = length(dir);
+	if (lightPos.w == 0.0f || len >= lightPos.w || len < 0.001f) return 0.0f;
+	float3 lookup = float3(dir.x, dir.y, -dir.z);
+	float3 a = abs(lookup);
+	float3 face;
+	if (a.x >= a.y && a.x >= a.z) face = float3(lookup.x > 0.0f ? 1.0f : 0.4f, 0.0f, 0.0f);
+	else if (a.y >= a.z) face = float3(0.0f, lookup.y > 0.0f ? 1.0f : 0.4f, 0.0f);
+	else face = float3(0.0f, 0.0f, lookup.z > 0.0f ? 1.0f : 0.4f);
+	float lit = CubeLitFraction(cubeMap, lookup, len / lightPos.w);
+	return float4(face * lerp(0.33f, 1.0f, lit), 1.0f);
+}
+#endif
+
 float4 Shadow(VSOUT IN) : COLOR0{
 	float3 color = 1.0f;
 
 	// Sky guard on depth, not brightness, so sun glare on receivers is shadowed.
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
-	bool isSky = rawDepth >= 0.9999f;
+	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
 	if (isSky) {
 		return float4(color, 1.0f);
 	}
@@ -261,6 +285,12 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	                     min(SlotLitDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N),
 	                         SlotLitDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos, N)));
 	return float4(1.0f, debugLit, debugLit, 1.0f);
+#elif POINT_SHADOW_DEBUG == 6
+	float4 debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos);
+	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos);
+	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos);
+	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos);
+	return float4(debugFace.rgb, 1.0f);
 #endif
 
 	float2 slots = SlotLight(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, TESR_ShadowLightLuminance.x, TESR_ShadowSlotLuminance.x, pixelPos, N);

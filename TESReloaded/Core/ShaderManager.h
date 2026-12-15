@@ -153,6 +153,9 @@ struct ShaderConstants {
 		// Scene lights that hold no slot, 4 per matrix: row = xyz camera-relative, w = radius (0 = empty).
 		D3DXMATRIX		FillLights[2];
 		D3DXVECTOR4		FillLuminance[2];	// one component per FillLights row
+		// Set per apply run: x = raw depth at or above which the sun and point applies skip a pixel as sky,
+		// or, over the near shell, as a pixel the shell never drew.
+		D3DXVECTOR4		ApplyData;
 	};
 	struct PrecipitationsStruct {
 		D3DXVECTOR4		RainData;
@@ -494,7 +497,7 @@ public:
 	void					RenderEffectsPreHdr(IDirect3DSurface9* RenderTarget);
 	void					RenderEffectsPostHdr(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
-	void					RenderShadowsMidScene(); // sun + point shadow apply, run mid-scene before the first near-water draw
+	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
 	bool					POMDepthNeeded();
 	void					ClearPOMDepth();
 	void					BindPOMDepth(bool Bind);

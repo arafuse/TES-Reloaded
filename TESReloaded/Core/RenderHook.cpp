@@ -1481,6 +1481,8 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear && !ShellNearWaterPrepDone && PixelShader->isNearWater) {
 			ShellNearWaterPrepDone = true;
+			// Before the capture, so the shell water refracts the shadowed shell.
+			TheShaderManager->RenderShadowsMidScene(true);
 			PrepareShellNearWater();
 		}
 
@@ -1663,6 +1665,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 					FrameProfiler::Scope ShellScope(FrameProfiler::Buck_PassShell);
 					RenderObject(Camera, Object, CullingProcess, VisibleArray);
 				}
+				// No near water in the shell: its shadows are still owed.
+				if (!ShellNearWaterPrepDone) TheShaderManager->RenderShadowsMidScene(true);
 				FrameProfiler::GpuEnd(FrameProfiler::Gpu_Shell);
 				RestoreShellWaterDepthSamplers();
 				// Flatten only after the last shell draw, since shell water reads the untouched

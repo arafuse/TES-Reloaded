@@ -13,6 +13,9 @@ bool ShadowOutputsFactor = true;
 float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4x4 TESR_ProjectionTransform;
+// Decodes the depth sampled below: (M, F) in the far pass, (n, M) when the apply runs over the near shell.
+float4x4 TESR_DepthProjectionTransform;
+float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
 float4x4 TESR_ShadowCameraToLightTransformNear;
 float4x4 TESR_ShadowCameraToLightTransformFar;
 float4x4 TESR_ShadowCameraToLightTransformSkin;
@@ -55,8 +58,8 @@ sampler2D TESR_ShadowMapBufferNearPrev : register(s7) = sampler_state { ADDRESSU
 sampler2D TESR_ShadowMapBufferFarPrev : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_POMDepthBuffer : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
-static const float nearZ = TESR_ProjectionTransform._43 / TESR_ProjectionTransform._33;
-static const float farZ = (TESR_ProjectionTransform._33 * nearZ) / (TESR_ProjectionTransform._33 - 1.0f);
+static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
+static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
 static const float Zmul = nearZ * farZ;
 static const float Zdiff = farZ - nearZ;
 static const float darkness = TESR_ShadowData.y; // INI [Exteriors] Darkness (lower = darker shadows). Preshader.
@@ -157,7 +160,7 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 	// Sky guard on depth, not brightness, so sun glare on receivers is shadowed.
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
-	bool isSky = rawDepth >= 0.9999f;
+	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
 	if (isSky) {
 		return float4(color, 1.0f);
 	}

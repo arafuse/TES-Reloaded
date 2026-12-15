@@ -105,6 +105,16 @@ void RenderManager::StampPassProjection(D3DMATRIX* Proj) {
 
 }
 
+void RenderManager::SetupShellDepthCamera() {
+
+	ScenePass Pass = CurrentPass;
+	CurrentPass = PassFull;
+	SetupSceneCamera();
+	CurrentPass = Pass;
+	if (ShellActive) DepthRow(RealNear, ShellBoundary, &DepthProjMatrix._33, &DepthProjMatrix._43);
+
+}
+
 void RenderManager::GetSceneCameraData() {
 
 	NiCamera* Camera = WorldSceneGraph->camera;

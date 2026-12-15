@@ -60,6 +60,10 @@ public:
 	void				ResolveDepthInto(IDirect3DTexture9* Target);
 	void				GetSceneCameraData();
 	void				SetupSceneCamera();
+	/// SetupSceneCamera for an image-space pass that reads the near shell's own depth resolve
+	/// mid-shell. projMatrix and its inverses keep the (M, F) row the shadow maps were baked against;
+	/// only DepthProjMatrix switches to the shell's (n, M) encoding.
+	void				SetupShellDepthCamera();
 	void				SetSceneGraph();
 	void				GetScreenSpaceBoundSize(NiPoint2* BoundSize, NiBound* Bound, NiCamera* Camera, float ZeroTolerance = 1e-5f);
 

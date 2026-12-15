@@ -476,6 +476,8 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BakeData;
 	else if (!strcmp(Name, "TESR_ShadowPointData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
+	else if (!strcmp(Name, "TESR_ShadowApplyData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ApplyData;
 	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
@@ -3798,6 +3800,18 @@ static bool CanBlendIntoSurface(IDirect3DSurface9* Surface) {
 
 }
 
+// Points an effect's TESR_DepthBufferPreWater samplers at ShellDepth, for the shadow apply over the
+// near shell. Called after SetCT; the caller's state block restores the bindings.
+static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) {
+
+	for (UInt32 c = 0; c < Effect->TextureShaderValuesCount; c++) {
+		ShaderValue* Value = &Effect->TextureShaderValues[c];
+		if (Value->Texture && Value->Texture->Texture == TheRenderManager->DepthTexturePreWater)
+			TheRenderManager->device->SetTexture(Value->RegisterIndex, ShellDepth);
+	}
+
+}
+
 // True for a shadow effect compiled to output its shadow factor rather than the shadowed colour
 // (see ShadowOutputsFactor in ShadowsExteriors.fx.hlsl). A stale compiled effect lacks the marker.
 static bool OutputsShadowFactor(EffectRecord* Effect) {
@@ -3816,7 +3830,13 @@ static bool OutputsShadowFactor(EffectRecord* Effect) {
 // The engine is mid-accumulation here, so all device changes go through raw Device calls (NOT
 // NiDX9RenderState, whose cache must keep matching the device) and are bracketed by a full state
 // block, restoring the exact device state the engine's state caches believe is current.
-void ShaderManager::RenderShadowsMidScene() {
+//
+// With the near shell, everything nearer than M draws after the far pass's apply, so it runs a second
+// time (Shell) over the shell alone: the effects read the shell's own depth resolve, where untouched
+// pixels sit at ShellClearDepth and pass the sky guard unchanged. The shell run never copies to
+// TESR_RenderedBuffer, which still serves the far water: CaptureShellRenderedBuffer refreshes it
+// over the shell's coverage straight after.
+void ShaderManager::RenderShadowsMidScene(bool Shell) {
 
 	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && ShadowsExteriorsEffect && Player->GetWorldSpace();
 	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing && ShadowsPointEffect
@@ -3844,15 +3864,34 @@ void ShaderManager::RenderShadowsMidScene() {
 		if (PointMultiplies) DoPoint = false;
 		if (!DoSun && !DoPoint) { SceneRT->Release(); return; }
 	}
+	if (Shell) {
+		// The copy path would overwrite the far water's TESR_RenderedBuffer.
+		DoSun = SunMultiplies;
+		DoPoint = PointMultiplies;
+		if ((!DoSun && !DoPoint) || !RenderManager::ShellActive || !CreateShellMask()) { SceneRT->Release(); return; }
+		TheRenderManager->ResolveDepthInto(ShellMaskTexture);
+	}
 	if (!CaptureDeviceState()) { SceneRT->Release(); return; }
 
 	// This runs inside the near-water draw's setup: the engine builds that draw's transform constants
 	// from these renderer matrices right after, so SetupSceneCamera's image-space rewrite must not leak.
+	// Shell water decodes TESR_DepthProjectionTransform, so the shell run's (n, M) row must not leak either.
 	D3DXMATRIXA16 EngineWorld = TheRenderManager->worldMatrix;
 	D3DMATRIX EngineView = TheRenderManager->viewMatrix;
 	D3DMATRIX EngineProj = TheRenderManager->projMatrix;
 	D3DMATRIX EngineInvView = TheRenderManager->invViewMatrix;
-	TheRenderManager->SetupSceneCamera(); // CPU-side matrices only; refreshes WorldViewProj/InvViewProj for SetCT
+	D3DMATRIX PrevDepthProj = RenderManager::DepthProjMatrix;
+	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
+	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
+	// CPU-side matrices only; refreshes WorldViewProj/InvViewProj for SetCT
+	if (Shell)
+		TheRenderManager->SetupShellDepthCamera();
+	else
+		TheRenderManager->SetupSceneCamera();
+	// The shell needs the exact coverage cut: with a small near plane, the sky threshold (or any margin
+	// below the clear value) drops the shell's last ULPs before M, a visible unshadowed seam on surfaces
+	// crossing it. Untouched pixels read back the clear value exactly.
+	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellClearDepth : 0.9999f;
 	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -3879,13 +3918,16 @@ void ShaderManager::RenderShadowsMidScene() {
 			if (!SunMultiplies) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, SunMultiplies);
 			ShadowsExteriorsEffect->SetCT();
+			if (Shell) BindShellDepth(ShadowsExteriorsEffect, ShellMaskTexture);
 			ShadowsExteriorsEffect->Render(Device, SceneRT, RenderedSurface, false, NULL, !SunMultiplies);
 			InSync = !SunMultiplies;
 		}
-		FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
-		// The probe writes raw visibility into its own target; blending would scale it.
-		Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-		RenderSunShadowProbe(Device);
+		if (!Shell) {
+			FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
+			// The probe writes raw visibility into its own target; blending would scale it.
+			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+			RenderSunShadowProbe(Device);
+		}
 	}
 	if (DoPoint) {
 		FrameProfiler::Scope PointScope(FrameProfiler::Buck_MidPoint);
@@ -3906,6 +3948,7 @@ void ShaderManager::RenderShadowsMidScene() {
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, PointMultiplies);
 			ShadowsPointEffect->SetCT();
+			if (Shell) BindShellDepth(ShadowsPointEffect, ShellMaskTexture);
 			ShadowsPointEffect->Render(Device, SceneRT, RenderedSurface, false, Desc.MultiSampleType == D3DMULTISAMPLE_NONE ? &Region : NULL, !PointMultiplies);
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 			if (HavePrev) Device->SetScissorRect(&PrevScissor);
@@ -3913,7 +3956,7 @@ void ShaderManager::RenderShadowsMidScene() {
 		}
 	}
 	// The near water refracts TESR_RenderedBuffer, so it must hold the shadowed scene.
-	if (!InSync) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
+	if (!InSync && !Shell) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 
 	FrameProfiler::Scope RestoreScope(FrameProfiler::Buck_MidRestore);
 	CachedStateBlock->Apply();
@@ -3921,6 +3964,9 @@ void ShaderManager::RenderShadowsMidScene() {
 	TheRenderManager->viewMatrix = EngineView;
 	TheRenderManager->projMatrix = EngineProj;
 	TheRenderManager->invViewMatrix = EngineInvView;
+	RenderManager::DepthProjMatrix = PrevDepthProj;
+	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
+	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
 	SceneRT->Release();
 
 }
