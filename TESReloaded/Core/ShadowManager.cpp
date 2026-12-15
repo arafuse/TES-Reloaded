@@ -230,9 +230,8 @@ namespace {
 //    the span the projection covers), which is what the shader compares against. The legacy path
 //    wants the raw numbers, so all scaling is skipped when AdaptiveBias is off.
 // 2. Bias is NOT weather-dependent, so the values come from the canonical Exteriors struct while only
-//    the cascade geometry comes from the weather-selected one. This is also what makes live INI edits
-//    take effect under the cloudy/precipitation tiers -- SelectExteriorShadowSettings returns a COPY
-//    (ExteriorsAlt/ExteriorsPrecip, built at load), which the live-edit handlers never touch.
+//    the cascade geometry comes from the weather-selected one (SelectExteriorShadowSettings returns
+//    ExteriorsAlt/ExteriorsPrecip, copies the menu re-syncs after every sun-shadow edit).
 void ShadowManager::PublishShadowBiasConstants(SettingsShadowStruct::ExteriorsStruct* Selected) {
 	auto& Ext = TheSettingManager->SettingsShadows.Exteriors;
 	auto& Sm = TheShaderManager->ShaderConst.ShadowMap;

@@ -63,6 +63,54 @@ void SplitString(const std::string& S, char D, std::vector<std::string>& Values)
 
 }
 
+/// Lists a vector setting in the menu as its three components, Name + "X" / "Y" / "Z".
+static void AddMenuVector(SettingsList& Settings, const char* Name, const NiPoint3& Vector) {
+
+	std::string Base(Name);
+	Settings[Base + "X"] = Vector.x;
+	Settings[Base + "Y"] = Vector.y;
+	Settings[Base + "Z"] = Vector.z;
+
+}
+
+/// Applies a menu edit to the matching component of a vector setting; false if Setting is not one of its components.
+static bool SetMenuVector(const char* Setting, const char* Name, NiPoint3& Vector, float Value) {
+
+	size_t Length = strlen(Name);
+	if (strncmp(Setting, Name, Length) || strlen(Setting) != Length + 1) return false;
+	switch (Setting[Length]) {
+		case 'X': Vector.x = Value; return true;
+		case 'Y': Vector.y = Value; return true;
+		case 'Z': Vector.z = Value; return true;
+	}
+	return false;
+
+}
+
+/// Writes a vector setting as its three INI keys, Name + "X" / "Y" / "Z".
+static void SaveVector(const char* Section, const char* Name, const NiPoint3& Vector, const char* Filename) {
+
+	std::string Base(Name);
+	WritePrivateProfileStringA(Section, (Base + "X").c_str(), ToString(Vector.x).c_str(), Filename);
+	WritePrivateProfileStringA(Section, (Base + "Y").c_str(), ToString(Vector.y).c_str(), Filename);
+	WritePrivateProfileStringA(Section, (Base + "Z").c_str(), ToString(Vector.z).c_str(), Filename);
+
+}
+
+/// Re-copies the exterior sun-shadow settings into the cloudy and precipitation tiers, keeping each tier's own
+/// Darkness. The shadow passes read whichever tier the weather selects, so a menu edit to Exteriors alone
+/// would be ignored outside clear weather.
+static void SyncShadowWeatherTiers(SettingsShadowStruct& Shadows) {
+
+	float DarknessCloudy = Shadows.ExteriorsAlt.Darkness;
+	float DarknessPrecipitation = Shadows.ExteriorsPrecip.Darkness;
+	Shadows.ExteriorsAlt = Shadows.Exteriors;
+	Shadows.ExteriorsAlt.Darkness = DarknessCloudy;
+	Shadows.ExteriorsPrecip = Shadows.Exteriors;
+	Shadows.ExteriorsPrecip.Darkness = DarknessPrecipitation;
+
+}
+
 SettingManager::SettingManager() {
 	
 	char* Filename = SettingsMain.Main.MainFile;
@@ -1505,6 +1553,9 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "OcclusionAlwaysDrawDistance", ToString(SettingsMain.Main.OcclusionAlwaysDrawDistance).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "OcclusionCameraCutDistance", ToString(SettingsMain.Main.OcclusionCameraCutDistance).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "OcclusionMaxQueries", ToString(SettingsMain.Main.OcclusionMaxQueries).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "OcclusionCullActors", ToString(SettingsMain.Main.OcclusionCullActors).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "OcclusionActorMargin", ToString(SettingsMain.Main.OcclusionActorMargin).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightResolution", ToString(SettingsMain.Main.VolumetricLightResolution).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumNew", ToString(SettingsMain.Main.MoonPhaseLumNew).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumQtr", ToString(SettingsMain.Main.MoonPhaseLumQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
@@ -1520,6 +1571,30 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("CameraMode", "OffsetX", ToString(SettingsMain.CameraMode.Offset.x).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("CameraMode", "OffsetY", ToString(SettingsMain.CameraMode.Offset.y).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("CameraMode", "OffsetZ", ToString(SettingsMain.CameraMode.Offset.z).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("CameraMode", "Crosshair", ToString(SettingsMain.CameraMode.Crosshair).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("CameraMode", "ChasingFirst", ToString(SettingsMain.CameraMode.ChasingFirst).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("CameraMode", "ChasingThird", ToString(SettingsMain.CameraMode.ChasingThird).c_str(), SettingsMain.Main.MainFile);
+			SaveVector("CameraMode", "DialogOffset", SettingsMain.CameraMode.DialogOffset, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "TwoHandWeaponOnBackPos", SettingsMain.EquipmentMode.TwoHandWeaponOnBackPos, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "TwoHandWeaponOnBackRot", SettingsMain.EquipmentMode.TwoHandWeaponOnBackRot, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "BowOnBackPos", SettingsMain.EquipmentMode.BowOnBackPos, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "BowOnBackRot", SettingsMain.EquipmentMode.BowOnBackRot, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "StaffOnBackPos", SettingsMain.EquipmentMode.StaffOnBackPos, SettingsMain.Main.MainFile);
+			SaveVector("EquipmentMode", "StaffOnBackRot", SettingsMain.EquipmentMode.StaffOnBackRot, SettingsMain.Main.MainFile);
+			SaveVector("MountedCombat", "BowOnBackPos", SettingsMain.MountedCombat.BowOnBackPos, SettingsMain.Main.MainFile);
+			SaveVector("MountedCombat", "BowOnBackRot", SettingsMain.MountedCombat.BowOnBackRot, SettingsMain.Main.MainFile);
+			SaveVector("MountedCombat", "StaffOnBackPos", SettingsMain.MountedCombat.StaffOnBackPos, SettingsMain.Main.MainFile);
+			SaveVector("MountedCombat", "StaffOnBackRot", SettingsMain.MountedCombat.StaffOnBackRot, SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "JoinDistance", ToString(SettingsMain.LightMerge.JoinDistance).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "LeaveDistance", ToString(SettingsMain.LightMerge.LeaveDistance).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "FadeTime", ToString(SettingsMain.LightMerge.FadeTime).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "BrightnessExponent", ToString(SettingsMain.LightMerge.BrightnessExponent).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "ColorTolerance", ToString(SettingsMain.LightMerge.ColorTolerance).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "RadiusTolerance", ToString(SettingsMain.LightMerge.RadiusTolerance).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Dodge", "DoubleTapTime", ToString(SettingsMain.Dodge.DoubleTapTime).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("FlyCam", "KeyAdd", ToString(SettingsMain.FlyCam.KeyAdd).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("FlyCam", "KeySubtract", ToString(SettingsMain.FlyCam.KeySubtract).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("FlyCam", "StepValue", ToString(SettingsMain.FlyCam.StepValue).c_str(), SettingsMain.Main.MainFile);
 #if defined(SKYRIM)
 			WritePrivateProfileStringA("ShadowMode", "NearQuality", ToString(SettingsMain.ShadowMode.NearQuality).c_str(), SettingsMain.Main.MainFile);
 #endif
@@ -1777,12 +1852,56 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Exteriors", "BiasTerminatorWidth", ToString(SettingsShadows.Exteriors.BiasTerminatorWidth).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "BiasMaxSlope", ToString(SettingsShadows.Exteriors.BiasMaxSlope).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "ShadowMapFarPlane", ToString(SettingsShadows.Exteriors.ShadowMapFarPlane).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "FadeTime", ToString(SettingsShadows.Exteriors.FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "SunUpThreshold", ToString(SettingsShadows.Exteriors.SunUpThreshold).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "UseInstancing", ToString(SettingsShadows.Exteriors.UseInstancing).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "StitchStrips", ToString(SettingsShadows.Exteriors.StitchStrips).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "RebakeMovedStatics", ToString(SettingsShadows.Exteriors.RebakeMovedStatics).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "RebakeMarginNear", ToString(SettingsShadows.Exteriors.RebakeMarginNear).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "RebakeMarginFar", ToString(SettingsShadows.Exteriors.RebakeMarginFar).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "RebakeSunInterval", ToString(SettingsShadows.Exteriors.RebakeSunInterval).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "DynamicTreesFarInterval", ToString(SettingsShadows.Exteriors.DynamicTreesFarInterval).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "InstanceDynamicTrees", ToString(SettingsShadows.Exteriors.InstanceDynamicTrees).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsSkin", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapSkin]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsSkin", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapSkin]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsSkin", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapSkin]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsSkin", "ViewCull", ToString(SettingsShadows.Exteriors.SkinViewCull).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsSkin", "MinRadius", ToString(SettingsShadows.Exteriors.SkinMinRadius).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsOrtho", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapOrtho]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsOrtho", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapOrtho]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsOrtho", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho]).c_str(), Filename);
+			WritePrivateProfileStringA("ExteriorsOrtho", "OcclusionBias", ToString(SettingsShadows.Exteriors.OrthoOcclusionBias).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsNear", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapNear]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsNear", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapNear]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsNear", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapNear]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
+			SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
+			WritePrivateProfileStringA("Point", "Enabled", ToString(Point->Enabled).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "UsePostProcessing", ToString(Point->UsePostProcessing).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "AlphaEnabled", ToString(Point->AlphaEnabled).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "TorchesCastShadows", ToString(Point->TorchesCastShadows).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightCount", ToString(Point->LightCount).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightRadiusMin", ToString(Point->LightRadiusMin).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightRadiusMax", ToString(Point->LightRadiusMax).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "MaxDistance", ToString(Point->MaxDistance).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Bias", ToString(Point->Bias).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "FadeTime", ToString(Point->FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "FogStrength", ToString(Point->FogStrength).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "UseInstancing", ToString(Point->UseInstancing).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "ViewCull", ToString(Point->ViewCull).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "ActorsEveryFrame", ToString(Point->ActorsEveryFrame).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Activators", ToString(Point->Forms.Activators).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Actors", ToString(Point->Forms.Actors).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Apparatus", ToString(Point->Forms.Apparatus).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Books", ToString(Point->Forms.Books).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Containers", ToString(Point->Forms.Containers).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Doors", ToString(Point->Forms.Doors).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Furniture", ToString(Point->Forms.Furniture).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Misc", ToString(Point->Forms.Misc).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Statics", ToString(Point->Forms.Statics).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Trees", ToString(Point->Forms.Trees).c_str(), Filename);
 		}
 		else if (!strcmp(Definition, "Sharpening")) {
 			WritePrivateProfileStringA("Effects", "Sharpening", ToString(SettingsMain.Effects.Sharpening).c_str(), SettingsMain.Main.MainFile);
@@ -1854,6 +1973,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Default", "Amount", ToString(SettingsVolumetricFog.Amount).c_str(), Filename);
 			WritePrivateProfileStringA("Default", "ColorCoeff", ToString(SettingsVolumetricFog.ColorCoeff).c_str(), Filename);
 			WritePrivateProfileStringA("Default", "Exponent", ToString(SettingsVolumetricFog.Exponent).c_str(), Filename);
+			WritePrivateProfileStringA("Default", "MaxDistance", ToString(SettingsVolumetricFog.MaxDistance).c_str(), Filename);
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			WritePrivateProfileStringA("Effects", "VolumetricLight", ToString(SettingsMain.Effects.VolumetricLight).c_str(), SettingsMain.Main.MainFile);
@@ -2078,7 +2198,6 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			if (SettingsMain.CameraMode.Enabled) Sections[1] = "CameraMode";
 #if defined(OBLIVION)
 			if (SettingsMain.EquipmentMode.Enabled) Sections[2] = "EquipmentMode";
-			Sections[3] = "FrameRate";
 			Sections[4] = "Gravity";
 			if (SettingsMain.MountedCombat.Enabled) Sections[6] = "MountedCombat";
 			Sections[7] = "Purger";
@@ -2087,6 +2206,10 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			if (SettingsMain.WeatherMode.Enabled) Sections[9] = "WeatherMode";
 			Sections[10] = "Menu";
 			if (SettingsMain.HDR10.Enabled) Sections[11] = "HDR10";
+			// These features install their hooks only when enabled at startup.
+			if (SettingsMain.LightMerge.Enabled) Sections[12] = "LightMerge";
+			if (SettingsMain.Dodge.Enabled && SettingsMain.Dodge.DoubleTap) Sections[13] = "Dodge";
+			if (SettingsMain.FlyCam.Enabled) Sections[14] = "FlyCam";
 		}
 	}
 	else if (!strcmp(Item, "Shader")) {
@@ -2148,6 +2271,9 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			Sections[0] = "Exteriors";
 			Sections[1] = "ExteriorsNear";
 			Sections[2] = "ExteriorsFar";
+			Sections[3] = "ExteriorsSkin";
+			Sections[4] = "ExteriorsOrtho";
+			Sections[5] = "Point";
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			int index = 0;
@@ -2203,6 +2329,9 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["OcclusionAlwaysDrawDistance"] = SettingsMain.Main.OcclusionAlwaysDrawDistance;
 				Settings["OcclusionCameraCutDistance"] = SettingsMain.Main.OcclusionCameraCutDistance;
 				Settings["OcclusionMaxQueries"] = SettingsMain.Main.OcclusionMaxQueries;
+				Settings["OcclusionCullActors"] = SettingsMain.Main.OcclusionCullActors;
+				Settings["OcclusionActorMargin"] = SettingsMain.Main.OcclusionActorMargin;
+				Settings["VolumetricLightResolution"] = SettingsMain.Main.VolumetricLightResolution;
 				Settings["ScreenshotKey"] = SettingsMain.Main.ScreenshotKey;
 				Settings["FPSOverlay"] = SettingsMain.Main.FPSOverlay;
 				Settings["DirectionalLightOverride"] = SettingsMain.Main.DirectionalLightOverride;
@@ -2215,11 +2344,17 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["InteriorDimmerCoeff"] = SettingsMain.Main.InteriorDimmerCoeff;				
 			}
 			else if (!strcmp(Section, "CameraMode")) {
+				Settings["Crosshair"] = SettingsMain.CameraMode.Crosshair;
+				Settings["ChasingFirst"] = SettingsMain.CameraMode.ChasingFirst;
+				Settings["ChasingThird"] = SettingsMain.CameraMode.ChasingThird;
 				Settings["NearDistanceFirst"] = SettingsMain.CameraMode.NearDistanceFirst;
 				Settings["NearDistanceThird"] = SettingsMain.CameraMode.NearDistanceThird;
 				Settings["OffsetX"] = SettingsMain.CameraMode.Offset.x;
 				Settings["OffsetY"] = SettingsMain.CameraMode.Offset.y;
 				Settings["OffsetZ"] = SettingsMain.CameraMode.Offset.z;
+				Settings["DialogOffsetX"] = SettingsMain.CameraMode.DialogOffset.x;
+				Settings["DialogOffsetY"] = SettingsMain.CameraMode.DialogOffset.y;
+				Settings["DialogOffsetZ"] = SettingsMain.CameraMode.DialogOffset.z;
 			}
 			else if (!strcmp(Section, "EquipmentMode")) {
 				Settings["CombatEquipmentKey"] = SettingsMain.EquipmentMode.CombatEquipmentKey;
@@ -2245,6 +2380,12 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["WeaponOnBackRotX"] = SettingsMain.EquipmentMode.WeaponOnBackRot.x;
 				Settings["WeaponOnBackRotY"] = SettingsMain.EquipmentMode.WeaponOnBackRot.y;
 				Settings["WeaponOnBackRotZ"] = SettingsMain.EquipmentMode.WeaponOnBackRot.z;
+				AddMenuVector(Settings, "TwoHandWeaponOnBackPos", SettingsMain.EquipmentMode.TwoHandWeaponOnBackPos);
+				AddMenuVector(Settings, "TwoHandWeaponOnBackRot", SettingsMain.EquipmentMode.TwoHandWeaponOnBackRot);
+				AddMenuVector(Settings, "BowOnBackPos", SettingsMain.EquipmentMode.BowOnBackPos);
+				AddMenuVector(Settings, "BowOnBackRot", SettingsMain.EquipmentMode.BowOnBackRot);
+				AddMenuVector(Settings, "StaffOnBackPos", SettingsMain.EquipmentMode.StaffOnBackPos);
+				AddMenuVector(Settings, "StaffOnBackRot", SettingsMain.EquipmentMode.StaffOnBackRot);
 			}
 			else if (!strcmp(Section, "WeatherMode")) {
 				Settings["CoeffFogR"] = SettingsMain.WeatherMode.CoeffFog.x;
@@ -2275,6 +2416,10 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 					Settings["WeaponOnBackRotX"] = SettingsMain.MountedCombat.WeaponOnBackRot.x;
 					Settings["WeaponOnBackRotY"] = SettingsMain.MountedCombat.WeaponOnBackRot.y;
 					Settings["WeaponOnBackRotZ"] = SettingsMain.MountedCombat.WeaponOnBackRot.z;
+					AddMenuVector(Settings, "BowOnBackPos", SettingsMain.MountedCombat.BowOnBackPos);
+					AddMenuVector(Settings, "BowOnBackRot", SettingsMain.MountedCombat.BowOnBackRot);
+					AddMenuVector(Settings, "StaffOnBackPos", SettingsMain.MountedCombat.StaffOnBackPos);
+					AddMenuVector(Settings, "StaffOnBackRot", SettingsMain.MountedCombat.StaffOnBackRot);
 				}
 			}
 			else if (!strcmp(Section, "Purger")) {
@@ -2302,6 +2447,22 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 #endif
 			else if (!strcmp(Section, "Menu")) {
 				Settings["StepValue"] = SettingsMain.Menu.StepValue;
+			}
+			else if (!strcmp(Section, "LightMerge")) {
+				Settings["JoinDistance"] = SettingsMain.LightMerge.JoinDistance;
+				Settings["LeaveDistance"] = SettingsMain.LightMerge.LeaveDistance;
+				Settings["FadeTime"] = SettingsMain.LightMerge.FadeTime;
+				Settings["BrightnessExponent"] = SettingsMain.LightMerge.BrightnessExponent;
+				Settings["ColorTolerance"] = SettingsMain.LightMerge.ColorTolerance;
+				Settings["RadiusTolerance"] = SettingsMain.LightMerge.RadiusTolerance;
+			}
+			else if (!strcmp(Section, "Dodge")) {
+				Settings["DoubleTapTime"] = SettingsMain.Dodge.DoubleTapTime;
+			}
+			else if (!strcmp(Section, "FlyCam")) {
+				Settings["KeyAdd"] = SettingsMain.FlyCam.KeyAdd;
+				Settings["KeySubtract"] = SettingsMain.FlyCam.KeySubtract;
+				Settings["StepValue"] = SettingsMain.FlyCam.StepValue;
 			}
 		}
 	}
@@ -2490,6 +2651,16 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["BiasTerminatorWidth"] = SettingsShadows.Exteriors.BiasTerminatorWidth;
 				Settings["BiasMaxSlope"] = SettingsShadows.Exteriors.BiasMaxSlope;
 				Settings["ShadowMapFarPlane"] = SettingsShadows.Exteriors.ShadowMapFarPlane;
+				Settings["FadeTime"] = SettingsShadows.Exteriors.FadeTime;
+				Settings["SunUpThreshold"] = SettingsShadows.Exteriors.SunUpThreshold;
+				Settings["UseInstancing"] = SettingsShadows.Exteriors.UseInstancing;
+				Settings["StitchStrips"] = SettingsShadows.Exteriors.StitchStrips;
+				Settings["RebakeMovedStatics"] = SettingsShadows.Exteriors.RebakeMovedStatics;
+				Settings["RebakeMarginNear"] = SettingsShadows.Exteriors.RebakeMarginNear;
+				Settings["RebakeMarginFar"] = SettingsShadows.Exteriors.RebakeMarginFar;
+				Settings["RebakeSunInterval"] = SettingsShadows.Exteriors.RebakeSunInterval;
+				Settings["DynamicTreesFarInterval"] = SettingsShadows.Exteriors.DynamicTreesFarInterval;
+				Settings["InstanceDynamicTrees"] = SettingsShadows.Exteriors.InstanceDynamicTrees;
 			}
 			else if (!strcmp(Section, "ExteriorsNear")) {
 				Settings["Enabled"] = SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapNear];
@@ -2500,6 +2671,46 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["Enabled"] = SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapFar];
 				Settings["AlphaEnabled"] = SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapFar];
 				Settings["ShadowMapRadius"] = SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapFar];
+			}
+			else if (!strcmp(Section, "ExteriorsSkin")) {
+				Settings["Enabled"] = SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapSkin];
+				Settings["AlphaEnabled"] = SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapSkin];
+				Settings["ShadowMapRadius"] = SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapSkin];
+				Settings["ViewCull"] = SettingsShadows.Exteriors.SkinViewCull;
+				Settings["MinRadius"] = SettingsShadows.Exteriors.SkinMinRadius;
+			}
+			else if (!strcmp(Section, "ExteriorsOrtho")) {
+				Settings["Enabled"] = SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapOrtho];
+				Settings["AlphaEnabled"] = SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapOrtho];
+				Settings["ShadowMapRadius"] = SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho];
+				Settings["OcclusionBias"] = SettingsShadows.Exteriors.OrthoOcclusionBias;
+			}
+			else if (!strcmp(Section, "Point")) {
+				SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
+				Settings["Enabled"] = Point->Enabled;
+				Settings["UsePostProcessing"] = Point->UsePostProcessing;
+				Settings["AlphaEnabled"] = Point->AlphaEnabled;
+				Settings["TorchesCastShadows"] = Point->TorchesCastShadows;
+				Settings["LightCount"] = Point->LightCount;
+				Settings["LightRadiusMin"] = Point->LightRadiusMin;
+				Settings["LightRadiusMax"] = Point->LightRadiusMax;
+				Settings["MaxDistance"] = Point->MaxDistance;
+				Settings["Bias"] = Point->Bias;
+				Settings["FadeTime"] = Point->FadeTime;
+				Settings["FogStrength"] = Point->FogStrength;
+				Settings["UseInstancing"] = Point->UseInstancing;
+				Settings["ViewCull"] = Point->ViewCull;
+				Settings["ActorsEveryFrame"] = Point->ActorsEveryFrame;
+				Settings["Activators"] = Point->Forms.Activators;
+				Settings["Actors"] = Point->Forms.Actors;
+				Settings["Apparatus"] = Point->Forms.Apparatus;
+				Settings["Books"] = Point->Forms.Books;
+				Settings["Containers"] = Point->Forms.Containers;
+				Settings["Doors"] = Point->Forms.Doors;
+				Settings["Furniture"] = Point->Forms.Furniture;
+				Settings["Misc"] = Point->Forms.Misc;
+				Settings["Statics"] = Point->Forms.Statics;
+				Settings["Trees"] = Point->Forms.Trees;
 			}
 		}
 		else if (!strcmp(Definition, "Sharpening")) {
@@ -2567,6 +2778,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 			Settings["Amount"] = SettingsVolumetricFog.Amount;
 			Settings["ColorCoeff"] = SettingsVolumetricFog.ColorCoeff;
 			Settings["Exponent"] = SettingsVolumetricFog.Exponent;
+			Settings["MaxDistance"] = SettingsVolumetricFog.MaxDistance;
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);
@@ -2829,6 +3041,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.OcclusionCameraCutDistance = Value > 0.0f ? Value : 128.0f;
 				else if (!strcmp(Setting, "OcclusionMaxQueries"))
 					SettingsMain.Main.OcclusionMaxQueries = min(65536u, max(256u, (UInt32)Value));
+				else if (!strcmp(Setting, "OcclusionCullActors"))
+					SettingsMain.Main.OcclusionCullActors = (UInt8)std::clamp((int)Value, 0, 2);
+				else if (!strcmp(Setting, "OcclusionActorMargin"))
+					SettingsMain.Main.OcclusionActorMargin = max(0.0f, Value);
+				else if (!strcmp(Setting, "VolumetricLightResolution"))
+					SettingsMain.Main.VolumetricLightResolution = std::clamp(Value, 0.05f, 1.0f);
 				else if (!strcmp(Setting, "ScreenshotKey"))
 					SettingsMain.Main.ScreenshotKey = Value;
 				else if (!strcmp(Setting, "FPSOverlay"))
@@ -2851,7 +3069,15 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.InteriorDimmerCoeff = Value;
 			}
 			else if (!strcmp(Section, "CameraMode")) {
-				if (!strcmp(Setting, "NearDistanceFirst"))
+				if (SetMenuVector(Setting, "DialogOffset", SettingsMain.CameraMode.DialogOffset, Value))
+					;
+				else if (!strcmp(Setting, "Crosshair"))
+					SettingsMain.CameraMode.Crosshair = (UInt8)std::clamp((int)Value, 0, 2);
+				else if (!strcmp(Setting, "ChasingFirst"))
+					SettingsMain.CameraMode.ChasingFirst = Value;
+				else if (!strcmp(Setting, "ChasingThird"))
+					SettingsMain.CameraMode.ChasingThird = Value;
+				else if (!strcmp(Setting, "NearDistanceFirst"))
 					SettingsMain.CameraMode.NearDistanceFirst = Value;
 				else if (!strcmp(Setting, "NearDistanceThird"))
 					SettingsMain.CameraMode.NearDistanceThird = Value;
@@ -2863,7 +3089,16 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.CameraMode.Offset.z = Value;
 			}
 			else if (!strcmp(Section, "EquipmentMode")) {
-				if (!strcmp(Setting, "CombatEquipmentKey"))
+				// Applied the next time the engine repositions the sheathed weapon.
+				SettingsMainStruct::EquipmentModeStruct* Equipment = &SettingsMain.EquipmentMode;
+				if (SetMenuVector(Setting, "TwoHandWeaponOnBackPos", Equipment->TwoHandWeaponOnBackPos, Value) ||
+					SetMenuVector(Setting, "TwoHandWeaponOnBackRot", Equipment->TwoHandWeaponOnBackRot, Value) ||
+					SetMenuVector(Setting, "BowOnBackPos", Equipment->BowOnBackPos, Value) ||
+					SetMenuVector(Setting, "BowOnBackRot", Equipment->BowOnBackRot, Value) ||
+					SetMenuVector(Setting, "StaffOnBackPos", Equipment->StaffOnBackPos, Value) ||
+					SetMenuVector(Setting, "StaffOnBackRot", Equipment->StaffOnBackRot, Value))
+					;
+				else if (!strcmp(Setting, "CombatEquipmentKey"))
 					SettingsMain.EquipmentMode.CombatEquipmentKey = Value;
 				else if (!strcmp(Setting, "DualBlockDelay"))
 					SettingsMain.EquipmentMode.DualBlockDelay = Value;
@@ -2947,7 +3182,13 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Gravity.Value = Value;
 			}
 			else if (!strcmp(Section, "MountedCombat")) {
-				if (!strcmp(Setting, "TwoHandWeaponOnBackPosX"))
+				SettingsMainStruct::MountedCombatStruct* Mounted = &SettingsMain.MountedCombat;
+				if (SetMenuVector(Setting, "BowOnBackPos", Mounted->BowOnBackPos, Value) ||
+					SetMenuVector(Setting, "BowOnBackRot", Mounted->BowOnBackRot, Value) ||
+					SetMenuVector(Setting, "StaffOnBackPos", Mounted->StaffOnBackPos, Value) ||
+					SetMenuVector(Setting, "StaffOnBackRot", Mounted->StaffOnBackRot, Value))
+					;
+				else if (!strcmp(Setting, "TwoHandWeaponOnBackPosX"))
 					SettingsMain.MountedCombat.TwoHandWeaponOnBackPos.x = Value;
 				else if (!strcmp(Setting, "TwoHandWeaponOnBackPosY"))
 					SettingsMain.MountedCombat.TwoHandWeaponOnBackPos.y = Value;
@@ -3005,6 +3246,33 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 			}
 			else if (!strcmp(Section, "Menu")) {
 				SettingsMain.Menu.StepValue = Value;
+			}
+			// LightMerge sanitizes its parameters every frame (Leave >= Join, FadeTime <= 0 snaps).
+			else if (!strcmp(Section, "LightMerge")) {
+				if (!strcmp(Setting, "JoinDistance"))
+					SettingsMain.LightMerge.JoinDistance = Value;
+				else if (!strcmp(Setting, "LeaveDistance"))
+					SettingsMain.LightMerge.LeaveDistance = Value;
+				else if (!strcmp(Setting, "FadeTime"))
+					SettingsMain.LightMerge.FadeTime = Value;
+				else if (!strcmp(Setting, "BrightnessExponent"))
+					SettingsMain.LightMerge.BrightnessExponent = Value;
+				else if (!strcmp(Setting, "ColorTolerance"))
+					SettingsMain.LightMerge.ColorTolerance = Value;
+				else if (!strcmp(Setting, "RadiusTolerance"))
+					SettingsMain.LightMerge.RadiusTolerance = Value;
+			}
+			else if (!strcmp(Section, "Dodge")) {
+				if (!strcmp(Setting, "DoubleTapTime"))
+					SettingsMain.Dodge.DoubleTapTime = Value;
+			}
+			else if (!strcmp(Section, "FlyCam")) {
+				if (!strcmp(Setting, "KeyAdd"))
+					SettingsMain.FlyCam.KeyAdd = Value;
+				else if (!strcmp(Setting, "KeySubtract"))
+					SettingsMain.FlyCam.KeySubtract = Value;
+				else if (!strcmp(Setting, "StepValue"))
+					SettingsMain.FlyCam.StepValue = Value;
 			}
 		}
 	}
@@ -3364,6 +3632,49 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsShadows.Exteriors.UsePostProcessing = Value;
 					TheShaderManager->SwitchShaderStatus("ShadowsExteriors");
 				}
+				// FadeTime only changes the duration: turning the crossfade on needs its buffers from startup.
+				else if (!strcmp(Setting, "FadeTime"))
+					SettingsShadows.Exteriors.FadeTime = max(0.0f, Value);
+				else if (!strcmp(Setting, "SunUpThreshold"))
+					SettingsShadows.Exteriors.SunUpThreshold = Value;
+				else if (!strcmp(Setting, "UseInstancing"))
+					SettingsShadows.Exteriors.UseInstancing = Value;
+				else if (!strcmp(Setting, "StitchStrips"))
+					SettingsShadows.Exteriors.StitchStrips = Value;
+				else if (!strcmp(Setting, "RebakeMovedStatics"))
+					SettingsShadows.Exteriors.RebakeMovedStatics = Value;
+				else if (!strcmp(Setting, "RebakeMarginNear"))
+					SettingsShadows.Exteriors.RebakeMarginNear = Value;
+				else if (!strcmp(Setting, "RebakeMarginFar"))
+					SettingsShadows.Exteriors.RebakeMarginFar = Value;
+				else if (!strcmp(Setting, "RebakeSunInterval"))
+					SettingsShadows.Exteriors.RebakeSunInterval = Value;
+				else if (!strcmp(Setting, "DynamicTreesFarInterval"))
+					SettingsShadows.Exteriors.DynamicTreesFarInterval = std::clamp((int)Value, 1, 8);
+				else if (!strcmp(Setting, "InstanceDynamicTrees"))
+					SettingsShadows.Exteriors.InstanceDynamicTrees = Value;
+			}
+			else if (!strcmp(Section, "ExteriorsSkin")) {
+				if (!strcmp(Setting, "Enabled"))
+					SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapSkin] = Value;
+				else if (!strcmp(Setting, "AlphaEnabled"))
+					SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapSkin] = Value;
+				else if (!strcmp(Setting, "ShadowMapRadius"))
+					SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapSkin] = Value;
+				else if (!strcmp(Setting, "ViewCull"))
+					SettingsShadows.Exteriors.SkinViewCull = Value;
+				else if (!strcmp(Setting, "MinRadius"))
+					SettingsShadows.Exteriors.SkinMinRadius = Value;
+			}
+			else if (!strcmp(Section, "ExteriorsOrtho")) {
+				if (!strcmp(Setting, "Enabled"))
+					SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapOrtho] = Value;
+				else if (!strcmp(Setting, "AlphaEnabled"))
+					SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapOrtho] = Value;
+				else if (!strcmp(Setting, "ShadowMapRadius"))
+					SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho] = Value;
+				else if (!strcmp(Setting, "OcclusionBias"))
+					SettingsShadows.Exteriors.OrthoOcclusionBias = Value;
 			}
 			else if (!strcmp(Section, "ExteriorsNear")) {
 				if (!strcmp(Setting, "Enabled"))
@@ -3381,6 +3692,62 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				else if (!strcmp(Setting, "ShadowMapRadius"))
 					SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapFar] = Value;
 			}
+			// Every [Point] field is re-read per frame or per bake except ShadowCubeMapSize, which sizes
+			// the cubes at startup and so is not offered here. TorchesCastShadows applies to lights attached after the edit.
+			else if (!strcmp(Section, "Point")) {
+				SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
+				if (!strcmp(Setting, "Enabled"))
+					Point->Enabled = Value;
+				else if (!strcmp(Setting, "UsePostProcessing")) {
+					Point->UsePostProcessing = Value;
+					TheShaderManager->SwitchShaderStatus("ShadowsPoint");
+				}
+				else if (!strcmp(Setting, "AlphaEnabled"))
+					Point->AlphaEnabled = Value;
+				else if (!strcmp(Setting, "TorchesCastShadows"))
+					Point->TorchesCastShadows = Value;
+				else if (!strcmp(Setting, "LightCount"))
+					Point->LightCount = std::clamp((int)Value, 1, ShadowManager::PointLightMax);
+				else if (!strcmp(Setting, "LightRadiusMin"))
+					Point->LightRadiusMin = Value;
+				else if (!strcmp(Setting, "LightRadiusMax"))
+					Point->LightRadiusMax = Value;
+				else if (!strcmp(Setting, "MaxDistance"))
+					Point->MaxDistance = Value;
+				else if (!strcmp(Setting, "Bias"))
+					Point->Bias = Value;
+				else if (!strcmp(Setting, "FadeTime"))
+					Point->FadeTime = Value;
+				else if (!strcmp(Setting, "FogStrength"))
+					Point->FogStrength = std::clamp(Value, 0.0f, 1.0f);
+				else if (!strcmp(Setting, "UseInstancing"))
+					Point->UseInstancing = Value;
+				else if (!strcmp(Setting, "ViewCull"))
+					Point->ViewCull = Value;
+				else if (!strcmp(Setting, "ActorsEveryFrame"))
+					Point->ActorsEveryFrame = Value;
+				else if (!strcmp(Setting, "Activators"))
+					Point->Forms.Activators = Value;
+				else if (!strcmp(Setting, "Actors"))
+					Point->Forms.Actors = Value;
+				else if (!strcmp(Setting, "Apparatus"))
+					Point->Forms.Apparatus = Value;
+				else if (!strcmp(Setting, "Books"))
+					Point->Forms.Books = Value;
+				else if (!strcmp(Setting, "Containers"))
+					Point->Forms.Containers = Value;
+				else if (!strcmp(Setting, "Doors"))
+					Point->Forms.Doors = Value;
+				else if (!strcmp(Setting, "Furniture"))
+					Point->Forms.Furniture = Value;
+				else if (!strcmp(Setting, "Misc"))
+					Point->Forms.Misc = Value;
+				else if (!strcmp(Setting, "Statics"))
+					Point->Forms.Statics = Value;
+				else if (!strcmp(Setting, "Trees"))
+					Point->Forms.Trees = Value;
+			}
+			if (strcmp(Section, "Point")) SyncShadowWeatherTiers(SettingsShadows);
 		}
 		else if (!strcmp(Definition, "Sharpening")) {
 			if (!strcmp(Setting, "Clamp"))
@@ -3499,6 +3866,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				SettingsVolumetricFog.ColorCoeff = Value;
 			else if (!strcmp(Setting, "Exponent"))
 				SettingsVolumetricFog.Exponent = Value;
+			else if (!strcmp(Setting, "MaxDistance"))
+				SettingsVolumetricFog.MaxDistance = Value;
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);

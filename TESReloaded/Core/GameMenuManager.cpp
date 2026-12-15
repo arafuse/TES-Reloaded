@@ -31,8 +31,8 @@ static char* TitleMenu = "Skyrim Reloaded - Settings";
 #define InfoColumnSize TheSettingManager->SettingsMain.Menu.InfoColumnSize
 #define RowSpace TheSettingManager->SettingsMain.Menu.RowSpace
 #define RowsPerPage TheSettingManager->SettingsMain.Menu.RowsPerPage
-#define IntValues "ScreenshotKey GrassDensity LightShaftPasses CombatEquipmentKey TorchKey Average Min Critical Gap Delay FadeStep FadeMinObjects FadeMinActors GridStep GridMin TimeKey DayR DayG DayB NightR NightG NightB SunriseR SunriseG SunriseB SunsetR SunsetG SunsetB CloudSpeedLower CloudSpeedUpper SunGlare SunDamage TransDelta WindSpeed Mode Quality LightPoints iShadowLightPoints iShadowCullLightPoints Randomizer JitterPattern"
-#define BoolValues "Enabled DistantBlur SunGlareEnabled TimeEnabled FPSOverlay SleepingEquipment SwimmingEquipment PurgeCells PurgeTextures FatigueEnabled HealthEnabled InfoEnabled AlphaEnabled DirectionalLightOverride RenderEffectsBeforeHdr UsePostProcessing UseVanillaShaders AnimatedFog JitterEnabled NearShellEnabled TemporalEnabled"
+#define IntValues "ScreenshotKey GrassDensity LightShaftPasses CombatEquipmentKey TorchKey Average Min Critical Gap Delay FadeStep FadeMinObjects FadeMinActors GridStep GridMin TimeKey DayR DayG DayB NightR NightG NightB SunriseR SunriseG SunriseB SunsetR SunsetG SunsetB CloudSpeedLower CloudSpeedUpper SunGlare SunDamage TransDelta WindSpeed Mode Quality LightPoints iShadowLightPoints iShadowCullLightPoints Randomizer JitterPattern LightCount OcclusionCullActors Crosshair DynamicTreesFarInterval KeyAdd KeySubtract"
+#define BoolValues "Enabled DistantBlur SunGlareEnabled TimeEnabled FPSOverlay SleepingEquipment SwimmingEquipment PurgeCells PurgeTextures FatigueEnabled HealthEnabled InfoEnabled AlphaEnabled DirectionalLightOverride RenderEffectsBeforeHdr UsePostProcessing UseVanillaShaders AnimatedFog JitterEnabled NearShellEnabled TemporalEnabled TorchesCastShadows UseInstancing ViewCull ActorsEveryFrame StitchStrips RebakeMovedStatics InstanceDynamicTrees ChasingFirst ChasingThird Activators Actors Apparatus Books Containers Doors Furniture Misc Statics Trees"
 
 GameMenuManager::GameMenuManager() {
 
