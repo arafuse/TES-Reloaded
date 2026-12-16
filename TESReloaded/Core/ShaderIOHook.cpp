@@ -121,6 +121,13 @@ static bool IsNearWaterShader(const char* Name) {
 
 }
 
+// Any numbered water surface, near or LOD; the pre-pass shaders fail the digit test.
+static bool IsWaterSurfaceShader(const char* Name) {
+
+	return !memcmp(Name, "WATER", 5) && Name[5] >= '0' && Name[5] <= '9';
+
+}
+
 NiD3DPixelShader* (__thiscall ShaderIOHook::* CreatePixelShader)(char*, char*, char*, char*, UInt32, UInt32);
 NiD3DPixelShader* (__thiscall ShaderIOHook::* TrackCreatePixelShader)(char*, char*, char*, char*, UInt32, UInt32);
 NiD3DPixelShader* ShaderIOHook::TrackCreatePixelShader(char* FileName, char* Arg2, char* ShaderType, char* ShaderName, UInt32 Arg5, UInt32 Arg6) {
@@ -134,6 +141,7 @@ NiD3DPixelShader* ShaderIOHook::TrackCreatePixelShader(char* FileName, char* Arg
 	PixelShader->isSkin = strstr(SkinPixelShaders, PixelShader->ShaderName) != NULL;
 	PixelShader->isRefraction = strstr(RefractionPixelShaders, PixelShader->ShaderName) != NULL;
 	PixelShader->isNearWater = IsNearWaterShader(PixelShader->ShaderName);
+	PixelShader->isWaterSurface = IsWaterSurfaceShader(PixelShader->ShaderName);
 	PixelShader->isWetActor = strstr(WetActorPixelShaders, PixelShader->ShaderName) != NULL;
 	TheShaderManager->LoadShader(PixelShader);
 	// Name only: the menu can load or unload the override later, so the per-draw gate checks ShaderProg.
