@@ -1,0 +1,176 @@
+#include "WaterReflectionPlane.h"
+#include "WaterReflectionPlaneMath.h"
+
+using namespace WaterReflectionPlaneMath;
+
+namespace WaterReflectionPlane {
+
+static const int	kRingSize			= 3;
+static const UInt32	kMaxQueries			= 256;
+static const int	kMaxHeights			= 16;
+static const UInt32	kReflectionPlane	= 0x44;
+static const float	kPickMargin			= 1.5f;
+static const int	kPickFrames			= 10;
+static const float	kHeightTolerance	= 16.0f;
+
+/// One frame's water queries: the query pool (grown on demand, kept across frames) and the surface
+/// height of each query issued in the slot's current use.
+struct Slot {
+	std::vector<IDirect3DQuery9*>	Queries;
+	std::vector<float>				Heights;
+};
+
+static Slot						Ring[kRingSize];
+static UInt32					Serial = 0;
+static IDirect3DQuery9*			OpenQuery = NULL;
+static bool						Engaged = false;
+static bool						WasReleased = true;
+static bool						ReengagePending = false;
+static const void*				LastWorldKey = NULL;
+static PickState				Pick = {};
+static FadeState				Ramp = {};
+static bool						HasRenderedPlane = false;
+static float					LastRenderedPlane = 0.0f;
+static std::vector<DrawSample>	Samples;
+
+static const void* CurrentWorldKey() {
+	TESWorldSpace* World = Player->GetWorldSpace();
+	return World ? (const void*)World : (const void*)Player->parentCell;
+}
+
+static bool HoldsQueries() {
+	for (const Slot& S : Ring) {
+		if (!S.Queries.empty()) return true;
+	}
+	return false;
+}
+
+static void ReleaseQueries() {
+	OpenQuery = NULL;
+	for (Slot& S : Ring) {
+		for (IDirect3DQuery9* Query : S.Queries) Query->Release();
+		S.Queries.clear();
+		S.Heights.clear();
+	}
+}
+
+/// Turns a slot's queries into Samples without waiting. False when any query is not ready or failed:
+/// the last-issued queries are the likeliest to lag, so a partial frame would under-count that water.
+static bool ReadSlot(const Slot& S) {
+	Samples.clear();
+	for (size_t i = 0; i < S.Heights.size(); i++) {
+		DWORD Pixels = 0;
+		if (S.Queries[i]->GetData(&Pixels, sizeof(DWORD), 0) != S_OK) return false;
+		Samples.push_back({ S.Heights[i], (unsigned)Pixels });
+	}
+	return true;
+}
+
+static void LogPick(bool HadPlane, float OldPlane, const HeightScore* Scores, int Count) {
+	char Text[512] = "";
+	size_t Length = 0;
+	for (int i = 0; i < Count && Length < sizeof(Text) - 32; i++)
+		Length += sprintf(Text + Length, " %.0f:%u", Scores[i].Height, Scores[i].Pixels);
+	if (HadPlane)
+		Logger::Log("[WaterPlane] pick %.0f -> %.0f (scores%s)", OldPlane, Pick.Plane, Text);
+	else
+		Logger::Log("[WaterPlane] pick none -> %.0f (scores%s)", Pick.Plane, Text);
+}
+
+/// Folds last frame's results into the pick and advances the fade toward it.
+static void UpdateFromResults(const Slot& Previous) {
+	HeightScore Scores[kMaxHeights];
+	int Count = ReadSlot(Previous) ?
+		ScoreHeights(Samples.data(), (int)Samples.size(), TheRenderManager->CameraPosition.z, kHeightTolerance, Scores, kMaxHeights) : 0;
+	const PickParams Params = { kPickMargin, kPickFrames, kHeightTolerance };
+	bool HadPlane = Pick.HasPlane;
+	float OldPlane = Pick.Plane;
+	UpdatePick(Pick, Scores, Count, Params);
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug && Pick.HasPlane && (!HadPlane || Pick.Plane != OldPlane))
+		LogPick(HadPlane, OldPlane, Scores, Count);
+	StepFade(Ramp, Pick.HasPlane, Pick.Plane, kHeightTolerance, (float)TheFrameRateManager->ElapsedTime,
+		TheSettingManager->SettingsMain.Main.WaterReflectionFadeTime);
+}
+
+void BeginFrame() {
+
+	bool Enabled = TheSettingManager->SettingsMain.Main.WaterReflectionPlanePick;
+	bool Released = !Enabled || !Player || !Tes || !Player->GetWorldSpace() ||
+		TheShaderManager->IsUnderwaterEffectActive(TheRenderManager->CameraPosition.z);
+	const void* WorldKey = Player ? CurrentWorldKey() : NULL;
+
+	if (!Enabled && HoldsQueries()) ReleaseQueries();
+	if (!Released && (WasReleased || WorldKey != LastWorldKey)) Reset();
+	WasReleased = Released;
+	LastWorldKey = WorldKey;
+	Engaged = !Released;
+	if (ReengagePending) {
+		ResetFade(Ramp, HasRenderedPlane, LastRenderedPlane);
+		ReengagePending = false;
+	}
+
+	if (Engaged) UpdateFromResults(Ring[Serial % kRingSize]);
+	Serial++;
+	Ring[Serial % kRingSize].Heights.clear();
+
+	TheShaderManager->ShaderConst.Water.reflectionPlane = D3DXVECTOR4(LastRenderedPlane, Engaged ? Ramp.Fade : 1.0f,
+		kHeightTolerance, Enabled && HasRenderedPlane ? 1.0f : 0.0f);
+
+}
+
+void OnWaterDraw(float SurfaceHeight) {
+
+	if (!Engaged) return;
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	EndQuery();
+	Slot& Current = Ring[Serial % kRingSize];
+	UInt32 Index = (UInt32)Current.Heights.size();
+	if (!Device || Index >= kMaxQueries) return;
+	if (Index == Current.Queries.size()) {
+		IDirect3DQuery9* Query = NULL;
+		if (FAILED(Device->CreateQuery(D3DQUERYTYPE_OCCLUSION, &Query)) || !Query) return;
+		Current.Queries.push_back(Query);
+	}
+	OpenQuery = Current.Queries[Index];
+	OpenQuery->Issue(D3DISSUE_BEGIN);
+	Current.Heights.push_back(std::floor(SurfaceHeight + 0.5f));
+
+}
+
+void EndQuery() {
+	if (!OpenQuery) return;
+	OpenQuery->Issue(D3DISSUE_END);
+	OpenQuery = NULL;
+}
+
+void Reset() {
+	ReleaseQueries();
+	Pick = {};
+	ReengagePending = true;
+}
+
+bool OverrideActive() {
+	return false;
+}
+
+float OverridePlane() {
+	return Ramp.Plane;
+}
+
+void AfterReflectionPass(void* Owner) {
+	float Plane = *(float*)((UInt8*)Owner + kReflectionPlane);
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug && (!HasRenderedPlane || Plane != LastRenderedPlane)) {
+		if (HasRenderedPlane)
+			Logger::Log("[WaterPlane] rendered %.0f -> %.0f", LastRenderedPlane, Plane);
+		else
+			Logger::Log("[WaterPlane] rendered none -> %.0f", Plane);
+	}
+	LastRenderedPlane = Plane;
+	HasRenderedPlane = true;
+}
+
+float ReflectionPlaneHeight(float Fallback) {
+	return HasRenderedPlane ? LastRenderedPlane : Fallback;
+}
+
+}

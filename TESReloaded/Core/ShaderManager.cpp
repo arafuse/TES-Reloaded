@@ -400,6 +400,8 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.waterSettings;
 	else if (!strcmp(Name, "TESR_WaterShorelineParams"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.shorelineParams;
+	else if (!strcmp(Name, "TESR_WaterReflectionPlane"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.reflectionPlane;
 	else if (!strcmp(Name, "TESR_FogColor"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.fogColor;
 	else if (!strcmp(Name, "TESR_SunColor"))

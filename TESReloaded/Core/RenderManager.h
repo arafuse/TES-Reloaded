@@ -39,6 +39,9 @@ public:
 	// prefix alone, deliberately widening to WATERHMAP* as well. Narrowing it to this flag would
 	// change behaviour - see the comment there.
 	bool					isNearWater;
+	/// A numbered water-surface shader at any number (WATER followed by a digit): near WATER000-011 and
+	/// LOD WATER012+, but not the WATERHMAP* and WATERDISPLACE* pre-passes. Gates WaterReflectionPlane.
+	bool					isWaterSurface;
 	/// A depth-writing first-pass pixel shader (PAR, near-land base layer) whose override outputs the
 	/// POM shadow side channel on COLOR1. By name only: the override is loaded when ShaderProg is set.
 	bool					isPOMShadowWriter;

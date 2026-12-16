@@ -105,6 +105,8 @@ struct SettingsMainStruct {
 		// times 100, so roughly 100 for a bound filling the view and falling as 1/distance^2.
 		// Useful values are well under 1. 0 disables the cull entirely.
 		float	WaterReflectionCullMinSize;
+		bool	WaterReflectionPlanePick;		///< mirror the water reflection about the most visible water height instead of the engine's cell pick (WaterReflectionPlane.cpp)
+		float	WaterReflectionFadeTime;		///< seconds for each half of the reflection fade (out, then in) when the reflection plane changes
 		bool	OcclusionCulling;				///< skip references hidden in the last far pass (OcclusionCulling.cpp)
 		float	OcclusionAlwaysDrawDistance;	///< references whose bound is nearer than this are never culled
 		float	OcclusionCameraCutDistance;		///< camera move per frame above which last frame's results are dropped

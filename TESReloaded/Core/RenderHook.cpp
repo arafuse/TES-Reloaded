@@ -7,6 +7,7 @@
 #include "WetActors.h"
 #include "GrassTrail.h"
 #include "OcclusionCulling.h"
+#include "WaterReflectionPlane.h"
 #include "LightMerge.h"
 #include "HavokStripProfile.h"
 
@@ -827,13 +828,17 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 }
 
 // NiRenderer_ReflectionPass (0x0049BEF0, thiscall, two dword arguments, ret 8), called once a frame
-// from 0x0049E9BF. Hooked only to time the whole reflection pass for the frame profiler.
+// from 0x0049E9BF. Hooked to time the whole reflection pass for the frame profiler and to record the
+// plane height it mirrored about for WaterReflectionPlane.
 UInt32 (__thiscall RenderHook::* ReflectionPass)(UInt32, UInt32);
 UInt32 (__thiscall RenderHook::* TrackReflectionPass)(UInt32, UInt32);
 UInt32 RenderHook::TrackReflectionPass(UInt32 Arg1, UInt32 Arg2) {
 
+	WaterReflectionPlane::EndQuery();
 	FrameProfiler::Scope ReflectionScope(FrameProfiler::Buck_PassReflection);
-	return (this->*ReflectionPass)(Arg1, Arg2);
+	UInt32 Result = (this->*ReflectionPass)(Arg1, Arg2);
+	WaterReflectionPlane::AfterReflectionPass(this);
+	return Result;
 
 }
 #endif
@@ -1341,6 +1346,7 @@ void (__thiscall AccumulatorHook::* RenderSortedList)();
 void (__thiscall AccumulatorHook::* TrackRenderSortedListPtr)();
 void AccumulatorHook::TrackRenderSortedList() {
 
+	WaterReflectionPlane::EndQuery();
 	TheShaderManager->RenderBeforeSortedAlpha();
 	(this->*RenderSortedList)();
 
@@ -1350,6 +1356,8 @@ UInt32 (__thiscall RenderHook::* SetupShaderPrograms)(NiGeometry*, NiSkinInstanc
 UInt32 (__thiscall RenderHook::* TrackSetupShaderPrograms)(NiGeometry*, NiSkinInstance*, NiSkinPartition::Partition*, NiGeometryBufferData*, NiPropertyState*, NiDynamicEffectState*, NiTransform*, UInt32);
 UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiSkinPartition::Partition* SkinPartition, NiGeometryBufferData* GeometryBufferData, NiPropertyState* PropertyState, NiDynamicEffectState* EffectState, NiTransform* WorldTransform, UInt32 WorldBound) {
 
+	// The previous draw has been issued; close its water query before anything below can draw.
+	WaterReflectionPlane::EndQuery();
 	FrameProfiler::Scope HookScope(FrameProfiler::Buck_ShaderHook);
 	FrameProfiler::Count(FrameProfiler::Cnt_Draws);
 	if (FrameProfiler::Active) {
@@ -1545,6 +1553,9 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		result = (this->*SetupShaderPrograms)(Geometry, SkinInstance, SkinPartition, GeometryBufferData, PropertyState, EffectState, WorldTransform, WorldBound);
 		if (CensusSlot >= 0) DrawStats::AddEngineTicks(CensusSlot, FrameProfiler::QpcNow() - EngineStart);
 	}
+	if (PixelShader && PixelShader->isWaterSurface && WorldTransform && !*kIsRenderingReflectionPass &&
+		(TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear))
+		WaterReflectionPlane::OnWaterDraw(WorldTransform->pos.z);
 
 	return result;
 }
@@ -1640,14 +1651,18 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	if (MainScenePass) FrameProfiler::GpuBegin(FrameProfiler::Gpu_MainPass);
 	if (MainScenePass) {
 		BeginOcclusionCull();
+		WaterReflectionPlane::BeginFrame();
 		{
 			FrameProfiler::Scope FarScope(FrameProfiler::Buck_PassFar);
 			RenderObject(Camera, Object, CullingProcess, VisibleArray);
+			WaterReflectionPlane::EndQuery();
 		}
 		EndOcclusionCull();
 	}
-	else
+	else {
 		RenderObject(Camera, Object, CullingProcess, VisibleArray);
+		WaterReflectionPlane::EndQuery();
+	}
 	if (MainScenePass) FrameProfiler::GpuEnd(FrameProfiler::Gpu_MainPass);
 	// Clear before the shell renders: this disarms the mid-scene shadow trigger and
 	// SetCT's depth resolve for the rest of the frame (shell, first-person and
@@ -1689,6 +1704,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 				{
 					FrameProfiler::Scope ShellScope(FrameProfiler::Buck_PassShell);
 					RenderObject(Camera, Object, CullingProcess, VisibleArray);
+					WaterReflectionPlane::EndQuery();
 				}
 				// The apply below samples the side channel, so it must not stay bound as RT1.
 				TheShaderManager->BindPOMDepth(false);
@@ -1720,6 +1736,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 		TheRenderManager->Clear(NULL, NiRenderer::kClear_ZBUFFER);
 		FrameProfiler::GpuScope FirstPersonGpu(FrameProfiler::Gpu_FirstPerson);
 		RenderObject(Camera, Object, CullingProcess, VisibleArray);
+		WaterReflectionPlane::EndQuery();
 	}
 
 }
