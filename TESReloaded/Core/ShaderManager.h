@@ -106,7 +106,7 @@ struct ShaderConstants {
 		D3DXVECTOR4		waterSettings;
 		D3DXVECTOR4		shorelineParams;
 		/// TESR_WaterReflectionPlane: x the height the reflection map mirrors about, y the reflection
-		/// fade (0 hidden to 1), z the height match tolerance, w 1 when the plane pick is enabled and a reflection pass has run.
+		/// fade (0 hidden to 1), z the height match tolerance, w 1 when the plane pick is enabled and a fresh reflection plane is recorded.
 		D3DXVECTOR4		reflectionPlane;
 	};
 	struct GrassStruct {

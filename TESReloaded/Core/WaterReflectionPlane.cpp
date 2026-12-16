@@ -12,6 +12,8 @@ static const UInt32	kReflectionPlane	= 0x44;
 static const float	kPickMargin			= 1.5f;
 static const int	kPickFrames			= 10;
 static const float	kHeightTolerance	= 16.0f;
+/// False until the reflection pass applies the override; OverrideActive() stays false while it is.
+static const bool	kOverrideWired		= false;
 
 /// One frame's water queries: the query pool (grown on demand, kept across frames) and the surface
 /// height of each query issued in the slot's current use.
@@ -77,10 +79,10 @@ static void LogPick(bool HadPlane, float OldPlane, const HeightScore* Scores, in
 		Logger::Log("[WaterPlane] pick none -> %.0f (scores%s)", Pick.Plane, Text);
 }
 
-/// Folds last frame's results into the pick and advances the fade toward it.
-static void UpdateFromResults(const Slot& Previous) {
+/// Folds a slot's results into the pick and advances the fade toward it.
+static void UpdateFromResults(const Slot& Source) {
 	HeightScore Scores[kMaxHeights];
-	int Count = ReadSlot(Previous) ?
+	int Count = ReadSlot(Source) ?
 		ScoreHeights(Samples.data(), (int)Samples.size(), TheRenderManager->CameraPosition.z, kHeightTolerance, Scores, kMaxHeights) : 0;
 	const PickParams Params = { kPickMargin, kPickFrames, kHeightTolerance };
 	bool HadPlane = Pick.HasPlane;
@@ -104,17 +106,19 @@ void BeginFrame() {
 	WasReleased = Released;
 	LastWorldKey = WorldKey;
 	Engaged = !Released;
-	if (ReengagePending) {
-		ResetFade(Ramp, HasRenderedPlane, LastRenderedPlane);
+	if (ReengagePending && HasRenderedPlane) {
+		ResetFade(Ramp, true, LastRenderedPlane);
 		ReengagePending = false;
 	}
 
-	if (Engaged) UpdateFromResults(Ring[Serial % kRingSize]);
+	// The oldest slot, issued two frames ago, is read and then reissued as this frame's slot.
+	Slot& Oldest = Ring[(Serial + kRingSize - 2) % kRingSize];
+	if (Engaged && !ReengagePending) UpdateFromResults(Oldest);
 	Serial++;
 	Ring[Serial % kRingSize].Heights.clear();
 
 	TheShaderManager->ShaderConst.Water.reflectionPlane = D3DXVECTOR4(LastRenderedPlane, Engaged ? Ramp.Fade : 1.0f,
-		kHeightTolerance, Enabled && HasRenderedPlane ? 1.0f : 0.0f);
+		kHeightTolerance, Enabled && HasRenderedPlane && !ReengagePending ? 1.0f : 0.0f);
 
 }
 
@@ -146,11 +150,12 @@ void EndQuery() {
 void Reset() {
 	ReleaseQueries();
 	Pick = {};
+	HasRenderedPlane = false;
 	ReengagePending = true;
 }
 
 bool OverrideActive() {
-	return false;
+	return kOverrideWired && Engaged && !ReengagePending && Ramp.HasPlane;
 }
 
 float OverridePlane() {
