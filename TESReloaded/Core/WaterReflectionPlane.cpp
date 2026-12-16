@@ -12,8 +12,7 @@ static const UInt32	kReflectionPlane	= 0x44;
 static const float	kPickMargin			= 1.5f;
 static const int	kPickFrames			= 10;
 static const float	kHeightTolerance	= 16.0f;
-/// False until the reflection pass applies the override; OverrideActive() stays false while it is.
-static const bool	kOverrideWired		= false;
+static const UInt32	kNearWaterCellLookup = 0x0065E5E0;
 
 /// One frame's water queries: the query pool (grown on demand, kept across frames) and the surface
 /// height of each query issued in the slot's current use.
@@ -34,6 +33,7 @@ static FadeState				Ramp = {};
 static bool						HasRenderedPlane = false;
 static float					LastRenderedPlane = 0.0f;
 static std::vector<DrawSample>	Samples;
+static void*					PassOwner = NULL;
 
 static const void* CurrentWorldKey() {
 	TESWorldSpace* World = Player->GetWorldSpace();
@@ -71,8 +71,11 @@ static bool ReadSlot(const Slot& S) {
 static void LogPick(bool HadPlane, float OldPlane, const HeightScore* Scores, int Count) {
 	char Text[512] = "";
 	size_t Length = 0;
-	for (int i = 0; i < Count && Length < sizeof(Text) - 32; i++)
-		Length += sprintf(Text + Length, " %.0f:%u", Scores[i].Height, Scores[i].Pixels);
+	for (int i = 0; i < Count; i++) {
+		int Written = snprintf(Text + Length, sizeof(Text) - Length, " %.0f:%u", Scores[i].Height, Scores[i].Pixels);
+		if (Written < 0 || (size_t)Written >= sizeof(Text) - Length) break;
+		Length += Written;
+	}
 	if (HadPlane)
 		Logger::Log("[WaterPlane] pick %.0f -> %.0f (scores%s)", OldPlane, Pick.Plane, Text);
 	else
@@ -155,14 +158,25 @@ void Reset() {
 }
 
 bool OverrideActive() {
-	return kOverrideWired && Engaged && !ReengagePending && Ramp.HasPlane;
+	return Engaged && !ReengagePending && Ramp.HasPlane;
 }
 
 float OverridePlane() {
 	return Ramp.Plane;
 }
 
+void BeginReflectionPass(void* Owner) {
+	PassOwner = Owner;
+	if (OverrideActive()) *(float*)((UInt8*)Owner + kReflectionPlane) = OverridePlane();
+}
+
+UInt32 __fastcall TrackNearWaterCellLookup(void* PlayerRef, void* Edx, float Radius) {
+	if (OverrideActive()) return 0;
+	return ThisCall(kNearWaterCellLookup, PlayerRef, Radius);
+}
+
 void AfterReflectionPass(void* Owner) {
+	PassOwner = NULL;
 	float Plane = *(float*)((UInt8*)Owner + kReflectionPlane);
 	if (TheSettingManager->SettingsMain.Develop.NearShellDebug && (!HasRenderedPlane || Plane != LastRenderedPlane)) {
 		if (HasRenderedPlane)
@@ -175,6 +189,7 @@ void AfterReflectionPass(void* Owner) {
 }
 
 float ReflectionPlaneHeight(float Fallback) {
+	if (PassOwner) return *(float*)((UInt8*)PassOwner + kReflectionPlane);
 	return HasRenderedPlane ? LastRenderedPlane : Fallback;
 }
 

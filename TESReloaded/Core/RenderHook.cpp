@@ -815,7 +815,7 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 			NiBound* Bound = Object->GetWorldBound();
 			if (Camera && Bound && Bound->Radius > 0.0f) {
 				// Bound top, not the node pivot: the pivot can sit arbitrarily far from the mesh.
-				if (Bound->Center.z + Bound->Radius < TheShaderManager->ShaderConst.Water.waterSettings.x) return;
+				if (Bound->Center.z + Bound->Radius < WaterReflectionPlane::ReflectionPlaneHeight(TheShaderManager->ShaderConst.Water.waterSettings.x)) return;
 
 				NiPoint2 BoundSize = { 0.0f, 0.0f };
 				TheRenderManager->GetScreenSpaceBoundSize(&BoundSize, Bound, Camera);
@@ -828,14 +828,15 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 }
 
 // NiRenderer_ReflectionPass (0x0049BEF0, thiscall, two dword arguments, ret 8), called once a frame
-// from 0x0049E9BF. Hooked to time the whole reflection pass for the frame profiler and to record the
-// plane height it mirrored about for WaterReflectionPlane.
+// from 0x0049E9BF. Hooked to time the whole reflection pass for the frame profiler and, for
+// WaterReflectionPlane, to apply the picked plane height before the pass and record the one it used.
 UInt32 (__thiscall RenderHook::* ReflectionPass)(UInt32, UInt32);
 UInt32 (__thiscall RenderHook::* TrackReflectionPass)(UInt32, UInt32);
 UInt32 RenderHook::TrackReflectionPass(UInt32 Arg1, UInt32 Arg2) {
 
 	WaterReflectionPlane::EndQuery();
 	FrameProfiler::Scope ReflectionScope(FrameProfiler::Buck_PassReflection);
+	WaterReflectionPlane::BeginReflectionPass(this);
 	UInt32 Result = (this->*ReflectionPass)(Arg1, Arg2);
 	WaterReflectionPlane::AfterReflectionPass(this);
 	return Result;
@@ -2106,6 +2107,7 @@ void CreateRenderHook() {
 	SafeWrite8(0x008751C0, 0); // Stops to clear the depth buffer when rendering the 1st person node
 #elif defined(OBLIVION)
 	SafeWrite32(0x0049BFAF, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // Constructor
+	WriteRelCall(0x0049BFE8, (UInt32)&WaterReflectionPlane::TrackNearWaterCellLookup); // Reflection pass near-water cell lookup
 	SafeWrite32(0x007C1045, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C104F, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C10F9, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
