@@ -9,8 +9,10 @@ metadata:
 `AmbientOcclusionTemporal.fx`. That effect is the legacy estimator with per-pixel, per-frame noise
 (IGN + an R2 offset of `frame % 64`, as in XeGTAO), accumulated over up to 32 frames in a ping-pong
 history, then put through the legacy blur and combine. `ShaderManager::RenderAmbientOcclusionTemporal`
-drives the `Compute` passes into its own targets; `Combine` runs through the effect chain. It is
-independent of the TAA effect.
+drives the `Compute` passes into its own targets. It normally runs mid-scene, before the
+alpha-blended draws, combining straight into the scene target; `Combine` runs through the effect chain
+only when the mid-scene path did not run ([[sorted-alpha-mid-scene]]). It is independent of the TAA effect.
+The cost figures below were measured in the chain, before the move.
 
 Verified in game (DXVK, 3072x1728):
 - **Reprojection:** TAA.fx's reprojection (`getWorldPos` × `TESR_PrevWorldViewProjectionTransform`)
