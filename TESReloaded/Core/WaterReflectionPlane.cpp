@@ -107,6 +107,9 @@ void BeginFrame() {
 	const void* WorldKey = Player ? CurrentWorldKey() : NULL;
 
 	if (!Enabled && HoldsQueries()) ReleaseQueries();
+	// Interiors bind a static reflection texture instead of running the pass, so an exterior plane
+	// recorded before the door must not drive the shaders there (w = 0, as on a fresh load).
+	if (Player && Tes && !Player->GetWorldSpace()) HasRenderedPlane = false;
 	if (!Released && (WasReleased || WorldKey != LastWorldKey)) Reset();
 	WasReleased = Released;
 	LastWorldKey = WorldKey;
