@@ -14,8 +14,9 @@ namespace WaterReflectionPlaneMath {
 	struct HeightScore { float Height; unsigned Pixels; };
 
 	/// Hysteresis settings for UpdatePick: the factor a challenger must beat the current plane's pixels
-	/// by, the consecutive frames it must do so, and the height difference treated as the same plane.
-	struct PickParams { float Margin; int Frames; float Tolerance; };
+	/// by, the consecutive frames it must do so, the height difference treated as the same plane, and
+	/// the pixels a height needs before it counts as visible at all (0 counts every bucket).
+	struct PickParams { float Margin; int Frames; float Tolerance; unsigned MinPixels; };
 
 	/// The chosen plane and the best rival being counted toward replacing it.
 	struct PickState { bool HasPlane; float Plane; bool HasChallenger; float Challenger; int ChallengerFrames; };
@@ -45,16 +46,18 @@ namespace WaterReflectionPlaneMath {
 		return Buckets;
 	}
 
-	/// Folds one frame's scores into the pick and returns whether a plane is chosen. No scores holds.
+	/// Folds one frame's scores into the pick and returns whether a plane is chosen. Buckets below
+	/// MinPixels are ignored, and no remaining scores holds.
 	/// The first scores adopt the best bucket. After that a different best must exceed the current
 	/// plane's pixels by Margin for Frames consecutive frames; the margin is waived when the current
 	/// plane has no pixels.
 	inline bool UpdatePick(PickState& S, const HeightScore* Scores, int Count, const PickParams& P) {
-		if (Count <= 0) return S.HasPlane;
-		int Best = 0;
-		for (int i = 1; i < Count; i++) {
-			if (Scores[i].Pixels > Scores[Best].Pixels) Best = i;
+		int Best = -1;
+		for (int i = 0; i < Count; i++) {
+			if (Scores[i].Pixels < P.MinPixels) continue;
+			if (Best < 0 || Scores[i].Pixels > Scores[Best].Pixels) Best = i;
 		}
+		if (Best < 0) return S.HasPlane;
 		if (!S.HasPlane) {
 			S.HasPlane = true;
 			S.Plane = Scores[Best].Height;
@@ -64,7 +67,7 @@ namespace WaterReflectionPlaneMath {
 		}
 		unsigned Current = 0;
 		for (int i = 0; i < Count; i++) {
-			if (std::fabs(Scores[i].Height - S.Plane) <= P.Tolerance) Current += Scores[i].Pixels;
+			if (Scores[i].Pixels >= P.MinPixels && std::fabs(Scores[i].Height - S.Plane) <= P.Tolerance) Current += Scores[i].Pixels;
 		}
 		bool Beats = std::fabs(Scores[Best].Height - S.Plane) > P.Tolerance &&
 		             (Current == 0 || (float)Scores[Best].Pixels > (float)Current * P.Margin);

@@ -12,6 +12,7 @@ static const UInt32	kReflectionPlane	= 0x44;
 static const float	kPickMargin			= 1.5f;
 static const int	kPickFrames			= 10;
 static const float	kHeightTolerance	= 16.0f;
+static const float	kMinScreenShare		= 0.001f;	///< share of the screen a height must cover to count as visible
 static const UInt32	kNearWaterCellLookup = 0x0065E5E0;
 
 /// One frame's water queries: the query pool (grown on demand, kept across frames) and the surface
@@ -87,7 +88,8 @@ static void UpdateFromResults(const Slot& Source) {
 	HeightScore Scores[kMaxHeights];
 	int Count = ReadSlot(Source) ?
 		ScoreHeights(Samples.data(), (int)Samples.size(), TheRenderManager->CameraPosition.z, kHeightTolerance, Scores, kMaxHeights) : 0;
-	const PickParams Params = { kPickMargin, kPickFrames, kHeightTolerance };
+	const PickParams Params = { kPickMargin, kPickFrames, kHeightTolerance,
+		(unsigned)(kMinScreenShare * TheRenderManager->width * TheRenderManager->height) };
 	bool HadPlane = Pick.HasPlane;
 	float OldPlane = Pick.Plane;
 	UpdatePick(Pick, Scores, Count, Params);

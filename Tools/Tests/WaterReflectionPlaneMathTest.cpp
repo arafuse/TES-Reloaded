@@ -128,6 +128,30 @@ static void ChangingChallengerRestartsCount() {
 	CHECK_NEAR(S.Plane, 2000, 1e-6);
 }
 
+static void IgnoresSliversBelowFloor() {
+	PickParams Floor = { 1.5f, 10, 16.0f, 100 };
+	PickState S = {};
+	S.HasPlane = true;
+	S.Plane = 3500;
+	HeightScore Sliver[] = { { 0, 4 } };
+	for (int i = 0; i < 20; i++) UpdatePick(S, Sliver, 1, Floor);
+	CHECK_NEAR(S.Plane, 3500, 1e-6);
+	PickState Empty = {};
+	CHECK(!UpdatePick(Empty, Sliver, 1, Floor));
+}
+
+static void SliverCurrentCountsAsHidden() {
+	PickParams Floor = { 1.5f, 10, 16.0f, 100 };
+	PickState S = {};
+	S.HasPlane = true;
+	S.Plane = 3500;
+	HeightScore Scores[] = { { 3500, 50 }, { 0, 120 } };
+	for (int i = 0; i < 9; i++) UpdatePick(S, Scores, 2, Floor);
+	CHECK_NEAR(S.Plane, 3500, 1e-6);
+	UpdatePick(S, Scores, 2, Floor);
+	CHECK_NEAR(S.Plane, 0, 1e-6);
+}
+
 static void FadeOutSwitchFadeIn() {
 	FadeState F = {};
 	ResetFade(F, true, 0);
@@ -192,6 +216,8 @@ int main() {
 	MarginWaivedWhenCurrentHidden();
 	NoFlipFlopBetweenEqualBodies();
 	ChangingChallengerRestartsCount();
+	IgnoresSliversBelowFloor();
+	SliverCurrentCountsAsHidden();
 	FadeOutSwitchFadeIn();
 	ReversalMidFadeRampsBack();
 	InstantWhenHalfTimeZero();
