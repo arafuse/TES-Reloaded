@@ -29,6 +29,8 @@ float4x4 TESR_ViewTransform : register(c20);
 float4x4 TESR_ProjectionTransform : register(c24);
 float4 TESR_WaterShorelineParams : register(c28);
 float4x4 TESR_DepthProjectionTransform : register(c29);
+float4 TESR_CameraPosition : register(c33);
+float4 TESR_WaterReflectionPlane : register(c34);
 
 sampler2D ReflectionMap : register(s0);
 sampler2D NormalMap : register(s1);
@@ -216,6 +218,15 @@ PS_OUTPUT main(VS_OUTPUT IN, float2 PixelPos : VPOS){
 
 	reflection = tex2D(ReflectionMap, float2(refPos.x,1-refPos.y) );
 
+	float eyeFogDist = eyepos.z * (1.28 - 0.28 * (2*UVCoord.x-1)*(2*UVCoord.x-1));
+	float eyeFog = saturate(eyeFogDist/30500 + 0.37);
+
+	float surfaceZ = TESR_CameraPosition.z + IN.texcoord_1.z;
+	float match = 1 - smoothstep(TESR_WaterReflectionPlane.z, 2 * TESR_WaterReflectionPlane.z, abs(surfaceZ - TESR_WaterReflectionPlane.x));
+	float weight = TESR_WaterReflectionPlane.w > 0 ? match * TESR_WaterReflectionPlane.y : 1;
+	float4 standIn = lerp(ReflectionColor, FogColor, eyeFog);
+	reflection = lerp(standIn, reflection, weight);
+
 	float fresnel = saturate( getFresnelAboveWater( norm_camera_vector, normal ) * reflectivity );
 	float4 water_result = lerp( refract_color, reflection, fresnel );
 	
@@ -226,8 +237,6 @@ PS_OUTPUT main(VS_OUTPUT IN, float2 PixelPos : VPOS){
 	float specular = saturate(dot( norm_camera_vector, reflect( SunDir.xyz, specNorm ) ));
 	water_result.xyz += 4*saturate(sunReflectionStrength)*pow(specular, (depth-uw_pos)*0.3 + 750) * sunColor.xyz;
 
-	float eyeFogDist = eyepos.z * (1.28 - 0.28 * (2*UVCoord.x-1)*(2*UVCoord.x-1));
-	float eyeFog = saturate(eyeFogDist/30500 + 0.37);
 	reflection = lerp(reflection, FogColor, eyeFog);
 
 	//Add above water fog
