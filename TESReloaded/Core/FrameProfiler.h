@@ -40,6 +40,7 @@ namespace FrameProfiler {
 		Buck_OccBegin,            // BeginOcclusionCull: readback, cell walk, flag set (before the far pass)
 		Buck_OccEnd,              // EndOcclusionCull: flag restore (after the far pass)
 		Buck_OccIssue,            // IssueOcclusionQueries: one bound-rect query per candidate
+		Buck_MidAlpha,            // RenderBeforeSortedAlpha: interior shadow fallback + mid-scene ambient occlusion
 
 		// --- detail, nested inside Buck_ShaderHook ---
 		Buck_HookEngine,          // the nested engine SetupShaderPrograms call (game cost, not ours)
@@ -128,6 +129,7 @@ namespace FrameProfiler {
 		Gpu_MainPass,       // the main WorldSceneGraph RenderObject (the far pass when the shell is on)
 		Gpu_MidSun,         // nested in Gpu_MainPass: sun shadow apply quad
 		Gpu_MidPoint,       // nested in Gpu_MainPass: point shadow apply quad
+		Gpu_MidAO,          // nested in Gpu_MainPass: mid-scene ambient occlusion (depth resolve, compute, combine)
 		Gpu_Shell,          // the near-shell RenderObject
 		Gpu_FirstPerson,    // the first-person RenderObject
 		Gpu_TreesNear,      // nested in Gpu_ShadowExt: near-map dynamic-tree composite (copy + tree draws)

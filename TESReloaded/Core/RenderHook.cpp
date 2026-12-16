@@ -26,7 +26,7 @@ namespace FrameProfiler {
 			"FrameTotal",
 			"UpdateShaderStates", "SetSceneGraph", "UpdateConstants", "ShadowMaps",
 			"Effects:PreHdr", "Effects:PostHdr", "BeginScene", "ShaderHook",
-			"Occ:Begin", "Occ:End", "Occ:Issue",
+			"Occ:Begin", "Occ:End", "Occ:Issue", "MidAlpha",
 			"Hook:Engine", "Hook:SetCT", "Hook:Resolve", "Hook:MidScene", "Hook:ShellWater",
 			"Mid:Resolve", "Mid:Setup", "Mid:Sun", "Mid:Probe", "Mid:ProbeRead", "Mid:Point", "Mid:Restore",
 			"GrassTrail",
@@ -35,12 +35,12 @@ namespace FrameProfiler {
 		};
 		const char* const GpuBucketNames[Gpu_COUNT] = {
 			"GPU:ShadowMaps", "GPU:ShadowExt", "GPU:ShadowPoint", "GPU:MainPass",
-			"GPU:MidSun", "GPU:MidPoint", "GPU:Shell", "GPU:FirstPerson",
+			"GPU:MidSun", "GPU:MidPoint", "GPU:MidAO", "GPU:Shell", "GPU:FirstPerson",
 			"GPU:TreesNear", "GPU:TreesFar", "GPU:ActorOverlay", "GPU:TreesCopyNear", "GPU:TreesCopyFar"
 		};
 		const char* const GpuBucketNotes[Gpu_COUNT] = {
 			"", "  (in ShadowMaps)", "  (in ShadowMaps)", "",
-			"  (in MainPass unless no near water)", "  (in MainPass unless no near water)", "", "",
+			"  (in MainPass unless no near water)", "  (in MainPass unless no near water)", "  (in MainPass)", "", "",
 			"  (in ShadowExt)", "  (in ShadowExt)", "  (in ShadowExt)", "  (in TreesNear)", "  (in TreesFar)"
 		};
 		const char* const CounterNames[Cnt_COUNT] = {
@@ -1327,6 +1327,25 @@ void GrassInstanceHook::TrackSetupGrassInstances(NiGeometry* Geometry, void* Gra
 
 }
 
+/// BSShaderAccumulator's back-to-front sorted-list draw: thiscall, no arguments. Its only callers are in
+/// FinishAccumulating (0x7AE070), after the opaque pass groups, grass and water, once per sorted list.
+/// Alpha-blended geometry lands in those lists (RegisterObject 0x7AD270), mist and particles included.
+static const UInt32 kRenderSortedList = 0x007ACF40;
+
+class AccumulatorHook {
+public:
+	void TrackRenderSortedList();
+};
+
+void (__thiscall AccumulatorHook::* RenderSortedList)();
+void (__thiscall AccumulatorHook::* TrackRenderSortedListPtr)();
+void AccumulatorHook::TrackRenderSortedList() {
+
+	TheShaderManager->RenderBeforeSortedAlpha();
+	(this->*RenderSortedList)();
+
+}
+
 UInt32 (__thiscall RenderHook::* SetupShaderPrograms)(NiGeometry*, NiSkinInstance*, NiSkinPartition::Partition*, NiGeometryBufferData*, NiPropertyState*, NiDynamicEffectState*, NiTransform*, UInt32);
 UInt32 (__thiscall RenderHook::* TrackSetupShaderPrograms)(NiGeometry*, NiSkinInstance*, NiSkinPartition::Partition*, NiGeometryBufferData*, NiPropertyState*, NiDynamicEffectState*, NiTransform*, UInt32);
 UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiSkinPartition::Partition* SkinPartition, NiGeometryBufferData* GeometryBufferData, NiPropertyState* PropertyState, NiDynamicEffectState* EffectState, NiTransform* WorldTransform, UInt32 WorldBound) {
@@ -1603,6 +1622,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	if (MainScenePass) {
 		TheShaderManager->InMainScenePass = true;
 		TheShaderManager->PreWaterDepthBufferFilled = false;
+		TheShaderManager->SortedAlphaReached = false;
+		TheShaderManager->AOMidSceneApplied = false;
 		TheShaderManager->ClearPOMDepth();
 		if (ActorDrawCapture) FinishActorDrawCapture();
 		if (TheSettingManager->SettingsMain.Develop.LogShaders && TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Develop.LogShaders)) { // [GrassOrderDbg]
@@ -1639,8 +1660,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	}
 	if (MainScenePass) {
 		if (!TheShaderManager->PreWaterDepthBufferFilled) {
-			// No near-water draw this frame (common in interiors): resolve the receiver
-			// depth and apply shadows now, at the end of the main scene render.
+			// Neither a near-water draw nor the sorted lists (RenderBeforeSortedAlpha) fired
+			// the apply: resolve the receiver depth and apply shadows now.
 			TheRenderManager->ResolvePreWaterDepthBuffer();
 			TheShaderManager->RenderShadowsMidScene();
 			TheShaderManager->PreWaterDepthBufferFilled = true;
@@ -2014,6 +2035,8 @@ void CreateRenderHook() {
 	TrackSetSamplerState					= &RenderHook::TrackSetSamplerState;
 	*((int*)&SetupGrassInstances)			= kSetupGrassInstances;
 	TrackSetupGrassInstancesPtr				= &GrassInstanceHook::TrackSetupGrassInstances;
+	*((int*)&RenderSortedList)				= kRenderSortedList;
+	TrackRenderSortedListPtr				= &AccumulatorHook::TrackRenderSortedList;
 #elif defined(SKYRIM)
 	*((int*)&SetupRenderingPass)			= 0x00CC4E80;
 	TrackSetupRenderingPass					= &RenderHook::TrackSetupRenderingPass;
@@ -2045,6 +2068,7 @@ void CreateRenderHook() {
 	//DetourAttach(&(PVOID&)SetShaderPackage,						  &TrackSetShaderPackage);
 	DetourAttach(&(PVOID&)RenderObject,							  &TrackRenderObject);
 	DetourAttach(&(PVOID&)SetupGrassInstances,			*((PVOID*)&TrackSetupGrassInstancesPtr));
+	DetourAttach(&(PVOID&)RenderSortedList,				*((PVOID*)&TrackRenderSortedListPtr));
 #elif defined(SKYRIM)
 	DetourAttach(&(PVOID&)SetupRenderingPass,			*((PVOID*)&TrackSetupRenderingPass));
 	DetourAttach(&(PVOID&)RenderWorldSceneGraph,		*((PVOID*)&TrackRenderWorldSceneGraph));

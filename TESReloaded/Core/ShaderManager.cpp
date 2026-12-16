@@ -1221,6 +1221,8 @@ ShaderManager::ShaderManager() {
 	RenderedBufferFilled = false;
 	DepthBufferFilled = false;
 	PreWaterDepthBufferFilled = false;
+	SortedAlphaReached = false;
+	AOMidSceneApplied = false;
 	InMainScenePass = false;
 	GrassCollisionSourceCount = 0;
 	EffectVertex = NULL;
@@ -3404,7 +3406,7 @@ bool ShaderManager::CreateAOTemporalTargets() {
 
 }
 
-bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget) {
+bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool MidScene) {
 
 	EffectRecord* Effect = AmbientOcclusionTemporalEffect;
 	if (!Effect || AOTemporalFailed) return false;
@@ -3425,7 +3427,8 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 		return false;
 	}
 
-	UInt32 Frame = EffectChainFrame;
+	// The mid-scene run precedes this frame's chain, which is what bumps EffectChainFrame.
+	UInt32 Frame = MidScene ? EffectChainFrame + 1 : EffectChainFrame;
 	D3DXVECTOR3 Camera(TheRenderManager->CameraPosition.x, TheRenderManager->CameraPosition.y, TheRenderManager->CameraPosition.z);
 	D3DXVECTOR3 Moved = Camera - AOTemporalLastCamera;
 	double NowMs = TheFrameRateManager->GetPerformance();
@@ -3444,8 +3447,10 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 	IDirect3DTexture9* HistoryPrev = AOTemporalTexture[AOTarget_History0 + AOTemporalHistory];
 	IDirect3DTexture9* HistoryCur = AOTemporalTexture[AOTarget_History0 + Cur];
 
-	EffCountEffect();
-	EffMark(Effect->ProfileName.c_str());
+	if (!MidScene) {
+		EffCountEffect();
+		EffMark(Effect->ProfileName.c_str());
+	}
 	Effect->Effect->SetTechnique(Compute);
 	Effect->SetCT();
 	Device->SetTexture(2, NULL);
@@ -3460,13 +3465,24 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 	Device->SetTexture(2, AOTemporalTexture[AOTarget_Blur]);
 	Effect->RenderPass(Device, 3, AOTemporalSurface[AOTarget_Raw]);
 
-	// Combine joins the chain like any effect; SetCT inside RunEffect leaves s2/s3 alone because
-	// their texture records are empty.
-	Device->SetRenderTarget(0, RenderTarget);
-	Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
-	Device->SetTexture(3, HistoryCur);
 	Effect->Effect->SetTechnique(Combine);
-	RunEffect(Effect, Device, RenderTarget, true, false);
+	if (MidScene) {
+		// Combine reads the scene and overwrites it, so it reads a copy (which also resolves a
+		// multisampled target). EffectSurface is free scratch until the effect chain.
+		Device->StretchRect(RenderTarget, NULL, EffectSurface, NULL, D3DTEXF_NONE);
+		Device->SetTexture(Effect->SBRegister, EffectTexture);
+		Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
+		Device->SetTexture(3, HistoryCur);
+		Effect->RenderPass(Device, 0, RenderTarget);
+	}
+	else {
+		// Combine joins the chain like any effect; SetCT inside RunEffect leaves s2/s3 alone because
+		// their texture records are empty.
+		Device->SetRenderTarget(0, RenderTarget);
+		Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
+		Device->SetTexture(3, HistoryCur);
+		RunEffect(Effect, Device, RenderTarget, true, false);
+	}
 	Device->SetTexture(2, NULL);
 	Device->SetTexture(3, NULL);
 
@@ -3479,8 +3495,17 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 
 }
 
+// A 3-unit margin, not stock's 20, which misfires with Enhanced Camera.
+bool ShaderManager::IsUnderwaterEffectActive(float CameraZ) {
+
+	return TheSettingManager->SettingsMain.Effects.Underwater && ShaderConst.HasWater && CameraZ < ShaderConst.Water.waterSettings.x + 3.0f;
+
+}
+
 void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	EffectChainFrame++;
+	bool AOAppliedMidScene = AOMidSceneApplied;
+	AOMidSceneApplied = false;
 	SettingsMainStruct::EffectsStruct* Effects = &TheSettingManager->SettingsMain.Effects;
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	bool isExteriorLike = Player->IsExteriorLike();
@@ -3504,8 +3529,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	if (Effects->Bloom) {
 		RunEffect(BloomEffect, Device, RenderTarget, true, false);
 	}
-	// A 3-unit margin, not stock's 20, which misfires with Enhanced Camera.
-	if (Effects->Underwater && ShaderConst.HasWater && TheRenderManager->CameraPosition.z < ShaderConst.Water.waterSettings.x + 3.0f) {
+	if (IsUnderwaterEffectActive(TheRenderManager->CameraPosition.z)) {
 		if (TheRenderManager->CameraPosition.z < ShaderConst.Water.waterSettings.x) {
 			if (ShaderConst.WaterLens.Percent > -2.0f) ShaderConst.WaterLens.Percent = ShaderConst.WaterLens.Percent - 1.0f;
 		}
@@ -3526,7 +3550,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 				RunEffect(SnowEffect, Device, RenderTarget, false, false);
 			}
 		}
-		if (Effects->AmbientOcclusion && ShaderConst.AmbientOcclusion.Enabled) {
+		if (Effects->AmbientOcclusion && ShaderConst.AmbientOcclusion.Enabled && !AOAppliedMidScene) {
 			if (!ShaderConst.AmbientOcclusion.TemporalEnabled || !RenderAmbientOcclusionTemporal(Device, RenderTarget))
 				RunEffect(AmbientOcclusionEffect, Device, RenderTarget, true, false);
 		}
@@ -3690,11 +3714,11 @@ static void RestoreTargets(IDirect3DDevice9* Device, IDirect3DStateBlock9* State
 // Snapshots the whole device state into CachedStateBlock, so a mid-scene pass can restore it exactly.
 // Replaces a per-call CreateStateBlock(D3DSBT_ALL): that allocates a block AND captures, and only the
 // capture is wanted after the first time. The state SET a block records is fixed when it is created,
-// and D3DSBT_ALL is every state there is, so the one block serves all three callers regardless of
+// and D3DSBT_ALL is every state there is, so the one block serves every caller regardless of
 // which of them built it. False means no block is available and the caller must bail out rather than
 // run a pass it cannot undo.
 //
-// The three callers are sequential top-level calls from the render hook and never nest, so there is
+// The callers are sequential top-level calls from the render hook and never nest, so there is
 // never more than one live capture - if that ever changes, this has to go back to per-call blocks.
 bool ShaderManager::CaptureDeviceState() {
 
@@ -3974,6 +3998,89 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
 	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
 	SceneRT->Release();
+
+}
+
+// Called from RenderHook's detour on the engine's sorted-list draw (0x7ACF40), whose first call in a
+// main pass comes after every opaque pass group, the grass and the near water. Image-space darkening
+// applied any later lands on top of mist and particles, which write no depth, outlining the geometry
+// behind them. The shadow fallback moves here from the end of the far pass for the same reason.
+void ShaderManager::RenderBeforeSortedAlpha() {
+
+	if (!InMainScenePass || SortedAlphaReached) return;
+	SortedAlphaReached = true;
+
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	FrameProfiler::GpuShaderSegment(NULL, "(mid-scene alpha)", "-", FrameProfiler::Seg_MidScene);
+	if (!PreWaterDepthBufferFilled) {
+		TheRenderManager->ResolvePreWaterDepthBuffer();
+		RenderShadowsMidScene();
+		PreWaterDepthBufferFilled = true;
+	}
+	AOMidSceneApplied = RenderAmbientOcclusionMidScene();
+
+}
+
+// Only the temporal ambient occlusion runs here: its Compute passes render into its own targets, so the
+// one scene copy Combine reads is the whole cost of moving it. The legacy effect stays in the chain.
+// With the near shell, this sees only the far pass's depth; the shell draws over it afterwards, and the
+// chain's flattened depth gave the shell no ambient occlusion either.
+bool ShaderManager::RenderAmbientOcclusionMidScene() {
+
+	SettingsMainStruct::EffectsStruct* Effects = &TheSettingManager->SettingsMain.Effects;
+	if (!Effects->AmbientOcclusion || !ShaderConst.AmbientOcclusion.Enabled || !ShaderConst.AmbientOcclusion.TemporalEnabled) return false;
+	if (!AmbientOcclusionTemporalEffect || AOTemporalFailed || !EffectVertex || !EffectSurface || !EffectTexture) return false;
+	NiCamera* Camera = WorldSceneGraph->camera;
+	if (!Camera || IsUnderwaterEffectActive(Camera->m_worldTransform.pos.z)) return false;
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	IDirect3DSurface9* SceneRT = NULL;
+	if (FAILED(Device->GetRenderTarget(0, &SceneRT)) || !SceneRT) return false;
+	// The last opaque draw can leave the POM side channel bound as render target 1.
+	BindPOMDepth(false);
+	if (!CaptureDeviceState()) { SceneRT->Release(); return false; }
+
+	FrameProfiler::GpuScope AOGpu(FrameProfiler::Gpu_MidAO);
+	TheRenderManager->ResolveDepthBuffer();
+	DepthBufferFilled = true;
+
+	// SetupSceneCamera rewrites the renderer matrices for image space; the engine's next draw builds its
+	// constants from them (see RenderShadowsMidScene).
+	D3DXMATRIXA16 EngineWorld = TheRenderManager->worldMatrix;
+	D3DMATRIX EngineView = TheRenderManager->viewMatrix;
+	D3DMATRIX EngineProj = TheRenderManager->projMatrix;
+	D3DMATRIX EngineInvView = TheRenderManager->invViewMatrix;
+	D3DMATRIX PrevDepthProj = RenderManager::DepthProjMatrix;
+	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
+	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
+	TheRenderManager->SetupSceneCamera();
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
+
+	bool Rendered = RenderAmbientOcclusionTemporal(Device, SceneRT, true);
+
+	// SetRenderTarget resets the viewport, which the state block then restores.
+	Device->SetRenderTarget(0, SceneRT);
+	CachedStateBlock->Apply();
+	TheRenderManager->worldMatrix = EngineWorld;
+	TheRenderManager->viewMatrix = EngineView;
+	TheRenderManager->projMatrix = EngineProj;
+	TheRenderManager->invViewMatrix = EngineInvView;
+	RenderManager::DepthProjMatrix = PrevDepthProj;
+	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
+	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
+	SceneRT->Release();
+	return Rendered;
 
 }
 

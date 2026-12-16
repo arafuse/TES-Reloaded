@@ -498,6 +498,16 @@ public:
 	void					RenderEffectsPostHdr(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
 	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
+	/// Runs once per main pass, right before the engine draws its first back-to-front sorted
+	/// (alpha-blended) list: every opaque draw, grass and near water are in by then, and no mist,
+	/// particle or other transparent draw yet. Applies the shadows if no near water did, then the
+	/// temporal ambient occlusion, so transparent draws composite over both.
+	void					RenderBeforeSortedAlpha();
+	/// The temporal ambient occlusion applied into the scene target mid-scene; see RenderBeforeSortedAlpha.
+	/// Returns false when it did not run, so the effect chain still applies the ambient occlusion.
+	bool					RenderAmbientOcclusionMidScene();
+	/// Whether the Underwater effect replaces this frame's underwater-incompatible effects for a camera at CameraZ.
+	bool					IsUnderwaterEffectActive(float CameraZ);
 	bool					POMDepthNeeded();
 	void					ClearPOMDepth();
 	void					BindPOMDepth(bool Bind);
@@ -535,8 +545,9 @@ public:
 	void					RunEffect(EffectRecord* Effect, IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool BlitSource, bool ClearRenderTarget);
 	/// Runs the temporal ambient occlusion (AmbientOcclusionTemporal.fx) in place of AmbientOcclusion.fx.
 	/// Returns false when it cannot run (effect not loaded, targets or techniques unavailable); the
-	/// caller then runs the legacy effect.
-	bool					RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget);
+	/// caller then runs the legacy effect. MidScene combines into RenderTarget, the live scene target,
+	/// from a copy of it in EffectSurface, instead of joining the effect chain.
+	bool					RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool MidScene = false);
 	/// Creates the temporal AO render targets; on failure releases any it made and returns false.
 	bool					CreateAOTemporalTargets();
 	void					SwitchShaderStatus(const char* Name);
@@ -603,8 +614,10 @@ public:
 	bool					RenderedBufferFilled;
 	bool					DepthBufferFilled;
 	bool					PreWaterDepthBufferFilled;
+	bool					SortedAlphaReached;		///< RenderBeforeSortedAlpha ran in this main pass; cleared at main-pass entry
+	bool					AOMidSceneApplied;		///< The ambient occlusion was applied mid-scene this frame, so the effect chain skips it
 	// True only while the MAIN WorldSceneGraph render is on the stack (set in
-	// RenderHook::TrackRenderObject). The three latches above are per-SCENE: ShaderManager::BeginScene
+	// RenderHook::TrackRenderObject). The three *Filled latches above are per-SCENE: ShaderManager::BeginScene
 	// clears them, and the game calls BeginScene again for the off-screen renders that follow the main
 	// pass - the water REFLECTION map among them (confirmed by [ReflDbg] log, 2026-07-17: the
 	// reflection renders AFTER the main pass, at 1024x1024, NOT through RenderObject(WorldSceneGraph)),
