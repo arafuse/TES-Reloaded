@@ -1093,11 +1093,12 @@ static void LogShellPassDraw(const char* Tag, int Index, NiGeometry* Geometry, N
 		float dz = WorldTransform->pos.z - CamPos.z;
 		Dist = sqrtf(dx * dx + dy * dy + dz * dz);
 	}
-	Logger::Log("%s %04d VS=%s PS=%s Geo=%s pin=%d cweIn=%d dist=%.1f ZEnable=%d ZWrite=%d ZFunc=%d",
+	Logger::Log("%s %04d VS=%s PS=%s Geo=%s skin=%d pin=%d cweIn=%d dist=%.1f ZEnable=%d ZWrite=%d ZFunc=%d",
 		Tag, Index,
 		VertexShader && VertexShader->ShaderName ? VertexShader->ShaderName : "-",
 		PixelShader && PixelShader->ShaderName ? PixelShader->ShaderName : "-",
 		Geometry && Geometry->m_pcName ? Geometry->m_pcName : "-",
+		VertexShader && VertexShader->isSkin ? 1 : 0,
 		IsSkyShader(VertexShader) ? 1 : 0,
 		RenderState->GetRenderState(D3DRS_COLORWRITEENABLE),
 		Dist,
@@ -1363,7 +1364,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		// Only draws that can write depth hold the post-shell flatten gate open. An
 		// upper bound: a counted draw may still be depth-rejected.
 		if (!IsSkyShader(VertexShader)) RenderManager::ShellDraws++;
-		if (TheSettingManager->SettingsMain.Develop.NearShellDebug && ShellDrawLogCount < 64)
+		if (TheSettingManager->SettingsMain.Develop.NearShellDebug && ShellDrawLogCount < 128)
 			LogShellPassDraw("[ShellDraw]", ++ShellDrawLogCount, Geometry, WorldTransform, VertexShader, PixelShader, RenderState);
 	}
 	else if (RenderManager::CurrentPass == RenderManager::PassFar) {
@@ -1448,11 +1449,13 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 #if defined(OBLIVION)
 		// POM shadow side channel: RT1 only under a depth-writing, unblended first pass of the
-		// main scene, or a blended land layer when the target supports blending. Actor base passes
-		// share it for their smooth normal, on actor geometry only. Must precede the mid-scene apply.
+		// main scene (far pass or near shell), or a blended land layer when the target supports blending.
+		// Actor base passes share it for their smooth normal, on actor geometry only. Must precede the
+		// mid-scene apply; the shell overwrites it where its geometry covers the far pass.
 		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
+		bool SceneSideChannel = TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear;
 		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
-		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass && PixelShader->ShaderProg &&
+		TheShaderManager->BindPOMDepth(SceneSideChannel && PixelShader->ShaderProg &&
 			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
 			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));
@@ -1481,6 +1484,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear && !ShellNearWaterPrepDone && PixelShader->isNearWater) {
 			ShellNearWaterPrepDone = true;
+			if (TheSettingManager->SettingsMain.Develop.NearShellDebug) Logger::Log("[ShellDraw] ---- shell shadow apply (first near water, after %d draws) ----", ShellDrawLogCount);
 			// Before the capture, so the shell water refracts the shadowed shell.
 			TheShaderManager->RenderShadowsMidScene(true);
 			PrepareShellNearWater();
@@ -1665,8 +1669,13 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 					FrameProfiler::Scope ShellScope(FrameProfiler::Buck_PassShell);
 					RenderObject(Camera, Object, CullingProcess, VisibleArray);
 				}
+				// The apply below samples the side channel, so it must not stay bound as RT1.
+				TheShaderManager->BindPOMDepth(false);
 				// No near water in the shell: its shadows are still owed.
-				if (!ShellNearWaterPrepDone) TheShaderManager->RenderShadowsMidScene(true);
+				if (!ShellNearWaterPrepDone) {
+					if (Debug) Logger::Log("[ShellDraw] ---- shell shadow apply (after the shell, %d draws) ----", ShellDrawLogCount);
+					TheShaderManager->RenderShadowsMidScene(true);
+				}
 				FrameProfiler::GpuEnd(FrameProfiler::Gpu_Shell);
 				RestoreShellWaterDepthSamplers();
 				// Flatten only after the last shell draw, since shell water reads the untouched

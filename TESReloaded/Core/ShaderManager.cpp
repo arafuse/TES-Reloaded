@@ -3606,7 +3606,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	EffectProfileChainEnd(); // exclude the (rare) screenshot save below from timing
 
 	// After the chain, so no effect repaints the pixels it marks, and before the screenshot.
-	if (TheSettingManager->SettingsMain.Develop.NearShellDebug == 3) RenderShellSeamDebug(RenderTarget);
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug >= 3) RenderShellSeamDebug(RenderTarget);
 
 	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) {
 		char Filename[MAX_PATH];
@@ -4378,7 +4378,7 @@ void ShaderManager::FlattenShellDepthInto(IDirect3DTexture9* Target, IDirect3DSu
 }
 
 // Develop.NearShellDebug = 3: replaces the frame with a map of which pass drew each pixel, to find
-// cracks along the near-shell boundary (colours in ShellSeamDebug.pso.hlsl). Reads the coverage
+// cracks along the near-shell boundary; 4: depth contours every 8 units instead (ShellSeamDebug.pso.hlsl). Reads the coverage
 // resolve FlattenShellDepth took after the last shell draw and the flattened far-pass depth, which
 // is untouched wherever the shell drew nothing.
 void ShaderManager::RenderShellSeamDebug(IDirect3DSurface9* RenderTarget) {
@@ -4437,7 +4437,8 @@ void ShaderManager::RenderShellSeamDebug(IDirect3DSurface9* RenderTarget) {
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
 	D3DXVECTOR4 SeamData[2] = {
 		D3DXVECTOR4(RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::RealFar, 2.0f),
-		D3DXVECTOR4(RenderManager::ShellClearDepth, RenderManager::ShellCoveredMax, RenderManager::ShellFar, 0.0f),
+		D3DXVECTOR4(RenderManager::ShellClearDepth, RenderManager::ShellCoveredMax, RenderManager::ShellFar,
+			TheSettingManager->SettingsMain.Develop.NearShellDebug == 4 ? 8.0f : 0.0f),
 	};
 	Device->SetPixelShaderConstantF(0, (const float*)SeamData, 2);
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));

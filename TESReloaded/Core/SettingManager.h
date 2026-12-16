@@ -306,7 +306,7 @@ struct SettingsMainStruct {
 		UInt8	ProfileDrawCensus;	// adds the DrawStats census to the ProfileFrame report
 		UInt8	ProfileSampler;		// key code: toggles the main-thread sampling profiler
 		int		ProfileSamplerHz;
-		UInt8	NearShellDebug;			///< 1 logs the shell each frame, 2 also skips it, 3 also paints the seam debug view
+		UInt8	NearShellDebug;			///< 1 logs the shell each frame, 2 also skips it, 3 also paints the seam debug view, 4 depth contours
 		UInt8	OcclusionCullDebug;		///< 1 logs occlusion stats each second, 2 freezes the first hidden set after a load, 3 measures without culling
 		UInt8	LogSunShadowStealth;	// logs the player sun shadow probe about once a second
 		UInt8	LogWetActors;			// logs player and nearest-NPC wetness about once a second

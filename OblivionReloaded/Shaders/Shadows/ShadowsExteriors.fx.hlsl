@@ -8,7 +8,15 @@ bool ShadowOutputsFactor = true;
 
 // Debug view, 0 = off. 1 = tint green every pixel carrying the actor normal mark (ActorNormal.hlsl),
 // i.e. the pixels that take the actor skin bias instead of the ground one.
+// 2 = what the apply decided: magenta = skipped as sky (or, over the near shell, as not drawn by it),
+// red = shadowed, blue = shadowed and carrying the actor mark, yellow = shadowed by the maps but
+// lifted back to lit by point light, untinted = lit.
+// 3 = every processed pixel tinted, so untinted means the apply never touched it: magenta = skipped,
+// cyan = sun maps frozen, green = outside the near map, red = near map shadowed, blue = skin map
+// shadowed, pale yellow = lit by both.
+#ifndef SUN_SHADOW_DEBUG
 #define SUN_SHADOW_DEBUG 0
+#endif
 
 float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_ViewTransform;
@@ -162,6 +170,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
 	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
 	if (isSky) {
+#if SUN_SHADOW_DEBUG >= 2
+		return float4(1.0f, 0.2f, 1.0f, 1.0f);
+#endif
 		return float4(color, 1.0f);
 	}
 
@@ -257,6 +268,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		float4 ShadowSkin = mul(posNear, TESR_ShadowCameraToLightTransformSkin);
+#if SUN_SHADOW_DEBUG == 3
+		float4 probeNear = mul(posNear, TESR_ShadowCameraToLightTransformNear);
+		if (!ToShadowUV(probeNear)) return float4(0.2f, 1.0f, 0.2f, 1.0f);
+		float probeLit = LitFraction(TESR_ShadowMapBufferNear, probeNear.xy, TESR_ShadowData.z, probeNear.z, biasNear, 2);
+		if (probeLit < 0.99f) return float4(1.0f, 0.2f, 0.2f, 1.0f);
+		if (GetLightAmountSkin(ShadowSkin, biasSkin, skinWeight) < 0.99f) return float4(0.2f, 0.2f, 1.0f, 1.0f);
+		return float4(1.0f, 1.0f, 0.5f, 1.0f);
+#endif
 
 		float Shadow = StaticTerm(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar,
 		                          TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
@@ -272,6 +291,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		float sun = saturate(Shadow * fogCoeff);
+#if SUN_SHADOW_DEBUG == 2
+		float mapSun = sun;
+#endif
 
 		// The shadow scales only ambient and directional light, which Darkness was tuned on; point lights
 		// keep theirs: (sun * base + points) / (base + points). Without point light this is just sun.
@@ -284,7 +306,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		color.rgb *= sun;
+#if SUN_SHADOW_DEBUG == 2
+		if (mapSun < 0.99f && sun >= 0.99f) color = float3(1.0f, 1.0f, 0.2f);
+		else color = actor ? float3(sun, sun, 1.0f) : float3(1.0f, sun, sun);
+#endif
 	}
+#if SUN_SHADOW_DEBUG == 3
+	else return float4(0.2f, 1.0f, 1.0f, 1.0f);
+#endif
 #if SUN_SHADOW_DEBUG == 1
 	float3 debugN;
 	if (DecodeActorNormal(pom, geometricDepth, debugN)) color *= float3(0.3f, 1.0f, 0.3f);
