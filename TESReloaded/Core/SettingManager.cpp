@@ -732,6 +732,12 @@ void SettingManager::LoadSettings() {
 	SettingsPOM.HeightMapScale = atof(value);
 	GetPrivateProfileStringA("Default", "ShadowReliefScale", "3.0", value, SettingStringBuffer, Filename);
 	SettingsPOM.ShadowReliefScale = atof(value);
+	GetPrivateProfileStringA("Default", "BarkParallaxScale", "0.03", value, SettingStringBuffer, Filename);
+	SettingsPOM.BarkParallaxScale = atof(value);
+	GetPrivateProfileStringA("Default", "BarkParallaxFadeDistance", "8000.0", value, SettingStringBuffer, Filename);
+	SettingsPOM.BarkParallaxFadeDistance = atof(value);
+	GetPrivateProfileStringA("Default", "BarkShadowReliefScale", "4.0", value, SettingStringBuffer, Filename);
+	SettingsPOM.BarkShadowReliefScale = atof(value);
 
 	strcpy(Filename, CurrentPath);
 	strcat(Filename, SettingsPath);
@@ -1827,6 +1833,9 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			strcat(Filename, "POM\\POM.ini");
 			WritePrivateProfileStringA("Default", "HeightMapScale", ToString(SettingsPOM.HeightMapScale).c_str(), Filename);
 			WritePrivateProfileStringA("Default", "ShadowReliefScale", ToString(SettingsPOM.ShadowReliefScale).c_str(), Filename);
+			WritePrivateProfileStringA("Default", "BarkParallaxScale", ToString(SettingsPOM.BarkParallaxScale).c_str(), Filename);
+			WritePrivateProfileStringA("Default", "BarkParallaxFadeDistance", ToString(SettingsPOM.BarkParallaxFadeDistance).c_str(), Filename);
+			WritePrivateProfileStringA("Default", "BarkShadowReliefScale", ToString(SettingsPOM.BarkShadowReliefScale).c_str(), Filename);
 		}
 		else if (!strcmp(Definition, "Skin")) {
 			strcat(Filename, "Skin\\Skin.ini");
@@ -2639,6 +2648,9 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 		else if (!strcmp(Definition, "POM")) {
 			Settings["HeightMapScale"] = SettingsPOM.HeightMapScale;
 			Settings["ShadowReliefScale"] = SettingsPOM.ShadowReliefScale;
+			Settings["BarkParallaxScale"] = SettingsPOM.BarkParallaxScale;
+			Settings["BarkParallaxFadeDistance"] = SettingsPOM.BarkParallaxFadeDistance;
+			Settings["BarkShadowReliefScale"] = SettingsPOM.BarkShadowReliefScale;
 		}
 		else if (!strcmp(Definition, "Shadows")) {
 			if (!strcmp(Section, "Exteriors")) {
@@ -3585,6 +3597,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				SettingsPOM.HeightMapScale = Value;
 			else if (!strcmp(Setting, "ShadowReliefScale"))
 				SettingsPOM.ShadowReliefScale = Value;
+			else if (!strcmp(Setting, "BarkParallaxScale"))
+				SettingsPOM.BarkParallaxScale = Value;
+			else if (!strcmp(Setting, "BarkParallaxFadeDistance"))
+				SettingsPOM.BarkParallaxFadeDistance = Value;
+			else if (!strcmp(Setting, "BarkShadowReliefScale"))
+				SettingsPOM.BarkShadowReliefScale = Value;
 		}
 		else if (!strcmp(Definition, "Shadows")) {
 			if (!strcmp(Section, "Exteriors")) {

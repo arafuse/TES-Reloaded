@@ -266,6 +266,10 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Tick;
 	else if (!strcmp(Name, "TESR_ParallaxData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.ParallaxData;
+	else if (!strcmp(Name, "TESR_BarkParallaxData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.BarkParallaxData;
+	else if (!strcmp(Name, "TESR_BarkReliefData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.BarkReliefData;
 	else if (!strcmp(Name, "TESR_GrassScale"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.Scale;
 	else if (!strcmp(Name, "TESR_GrassCollisionParams"))
@@ -2218,12 +2222,21 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 }
 
 /// Packs the parallax height scale and its centering bias so the shader offset is a single mad,
-/// plus the shadow relief scale for the PAR shadow side channel.
+/// plus the shadow relief scale for the PAR shadow side channel. The tree bark set carries its own
+/// distance fade, like the near-land one (full strength to half the fade distance, zero at it).
 void ShaderManager::UpdatePOM(ShaderConstants& ShaderConst) {
 	float Scale = TheSettingManager->SettingsPOM.HeightMapScale;
 	ShaderConst.POM.ParallaxData.x = Scale;
 	ShaderConst.POM.ParallaxData.y = -0.5f * Scale;
 	ShaderConst.POM.ParallaxData.z = TheSettingManager->SettingsPOM.ShadowReliefScale;
+
+	float BarkScale = TheSettingManager->SettingsPOM.BarkParallaxScale;
+	float BarkFadeDistance = TheSettingManager->SettingsPOM.BarkParallaxFadeDistance;
+	ShaderConst.POM.BarkParallaxData.x = BarkScale;
+	ShaderConst.POM.BarkParallaxData.y = -0.5f * BarkScale;
+	ShaderConst.POM.BarkParallaxData.z = BarkFadeDistance > 0.0f ? -2.0f / BarkFadeDistance : 0.0f;
+	ShaderConst.POM.BarkParallaxData.w = BarkFadeDistance > 0.0f ? 2.0f : 1.0f;
+	ShaderConst.POM.BarkReliefData.x = TheSettingManager->SettingsPOM.BarkShadowReliefScale;
 }
 
 /// Packs the terrain shader settings: specular/noise tuning, and the near-land parallax scale with

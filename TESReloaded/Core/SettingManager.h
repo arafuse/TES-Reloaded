@@ -505,6 +505,9 @@ struct SettingsGrassStruct {
 struct SettingsPOMStruct {
 	float HeightMapScale;	///< UV offset per unit of height; 0.04 is the stock parallax depth
 	float ShadowReliefScale;	///< World units the shadow receiver rises at height 1 (TESR_POMDepthBuffer); 0 = flat
+	float BarkParallaxScale;		///< Tree bark UV offset per unit of height (diffuse alpha); 0 disables it
+	float BarkParallaxFadeDistance;	///< Eye distance at which bark parallax has faded to zero; <= 0 never fades
+	float BarkShadowReliefScale;	///< World units the bark shadow receiver rises at height 1 (TESR_POMDepthBuffer); 0 = flat
 };
 
 struct SettingsTerrainStruct {

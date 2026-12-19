@@ -124,6 +124,8 @@ struct ShaderConstants {
 	};
 	struct POMStruct {
 		D3DXVECTOR4		ParallaxData;	// x = height scale, y = -0.5 * scale (offset bias), z = shadow relief scale
+		D3DXVECTOR4		BarkParallaxData;	// x = scale, y = -0.5 * scale, z = fade slope, w = fade bias
+		D3DXVECTOR4		BarkReliefData;		// x = shadow relief scale
 	};
 	struct TerrainStruct {
 		D3DXVECTOR4		Data;
