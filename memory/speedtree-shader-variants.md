@@ -72,5 +72,5 @@ catches it). The include nests `#include "../Grass/Includes/GrassTrail.hlsl"`, w
 from the TOP-LEVEL shader's folder ([[fxc-verify-shader-edits]]).
 
 **How to apply:** the `[GrassOrderDbg]` one-frame capture (`Develop.LogShaders` key) is the ground
-truth for which variants draw. Related: [[speedtree-property-not-pp-lighting]],
+truth for which variants draw. Related: [[speedtree-property-classes]],
 [[shader-pipeline-facts]], [[oblivion-pdb-symbols]].
