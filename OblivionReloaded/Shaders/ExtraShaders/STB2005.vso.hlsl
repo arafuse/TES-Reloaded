@@ -23,6 +23,7 @@ float4 TESR_GrassTrailFarWindow : register(c246);
 sampler2D TESR_GrassTrailShrub : register(s0) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 sampler2D TESR_GrassTrailFarShrub : register(s1) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 #include "Includes/TreeCollision.hlsl"
+#include "Includes/BarkParallaxVS.hlsl"
 
 // Registers:
 //
@@ -63,11 +64,12 @@ struct VS_OUTPUT {
     float4 color_0 : COLOR0;
     float4 color_1 : COLOR1;
     float4 position : POSITION;
-    float2 texcoord_0 : TEXCOORD0;
+    float3 texcoord_0 : TEXCOORD0;
     float3 texcoord_1 : TEXCOORD1;
 	float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
+    float4 ParallaxView : TEXCOORD9;
 };
 
 // Code:
@@ -91,7 +93,8 @@ VS_OUTPUT main(VS_INPUT IN) {
     OUT.color_1.rgb = FogColor.rgb;
     OUT.color_1.a = 1 - saturate((FogParam.x - length(mdl18.xyz)) / FogParam.y);
     OUT.position = mdl18;
-    OUT.texcoord_0.xy = IN.LTEXCOORD_0.xy;
+    OUT.texcoord_0 = float3(IN.LTEXCOORD_0.xy, mdl18.w);
+    OUT.ParallaxView = BarkParallaxView(ModelViewProj, q5.xyz, float3x3(IN.LTANGENT.xyz, IN.LBINORMAL.xyz, IN.LNORMAL.xyz));
     OUT.texcoord_1.xyz = normalize(q13.xyz);
     OUT.texcoord_6 = mul(mdl18, TESR_ShadowCameraToLightTransform[0]);
 	OUT.texcoord_7 = mul(mdl18, TESR_ShadowCameraToLightTransform[1]);
