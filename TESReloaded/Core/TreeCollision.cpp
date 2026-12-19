@@ -1,5 +1,6 @@
 #include "TreeCollision.h"
 #include "GrassTrail.h"
+#include "BarkParallax.h"
 
 static const UInt32 kBranchShaderVtable				= 0x00A9459C; // SpeedTreeBranchShader
 static const UInt32 kSetupTransformationsSlot		= 0x34;       // vtable slot 13; the batch loop calls it once per tree
@@ -20,6 +21,7 @@ UInt32 TreeCollisionHook::TrackBranchSetupTransformations(NiGeometry* Geometry, 
 
 	UInt32 Result = (this->*BranchSetupTransformations)(Geometry, SkinInstance, SkinPartition, GeometryBufferData, PropertyState, EffectState, WorldTransform, WorldBound);
 	SetTreeCollisionConstants(Geometry, WorldTransform, true);
+	BarkParallax::BindTree(Geometry);
 	return Result;
 
 }

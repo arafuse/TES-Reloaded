@@ -9,6 +9,7 @@
 #include "OcclusionCulling.h"
 #include "WaterReflectionPlane.h"
 #include "LightMerge.h"
+#include "BarkParallax.h"
 #include "HavokStripProfile.h"
 
 // --- Whole-frame plugin profiler (Develop.ProfileFrame) -----------------------
@@ -1382,6 +1383,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 	NiD3DPass* Pass = ((NiD3DShader*)this)->CurrentPass;
 	NiD3DVertexShaderEx* VertexShader = (NiD3DVertexShaderEx*)Pass->VertexShader;
 	NiD3DPixelShaderEx* PixelShader = (NiD3DPixelShaderEx*)Pass->PixelShader;
+	const BarkShader* Bark = VertexShader && PixelShader ? BarkParallax::ForDraw(VertexShader, PixelShader) : NULL;
 	NiNode* RenderWindowRootNode = *RenderWindowNode;
 
 	// StampPassProjection is inert outside the two shell passes, where projMatrix
@@ -1409,10 +1411,11 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		if (GrassOrderCapture) { // [GrassOrderDbg]
 			void* Ra = _ReturnAddress();
 			GrassOrderSeq++;
-			Logger::Log("[GrassOrderDbg] %04d ra=%08X pw=%d VS=%s PS=%s Geo=%s pos=(%.0f %.0f %.0f) s=%.1f", GrassOrderSeq, (UInt32)Ra,
+			Logger::Log("[GrassOrderDbg] %04d ra=%08X pw=%d VS=%s PS=%s%s%s Geo=%s pos=(%.0f %.0f %.0f) s=%.1f", GrassOrderSeq, (UInt32)Ra,
 				TheShaderManager->PreWaterDepthBufferFilled ? 1 : 0,
 				VertexShader->ShaderName ? VertexShader->ShaderName : "-",
 				PixelShader->ShaderName ? PixelShader->ShaderName : "-",
+				Bark ? ">" : "", Bark ? Bark->Name : "",
 				Geometry && Geometry->m_pcName ? Geometry->m_pcName : "-",
 				WorldTransform ? WorldTransform->pos.x : 0.0f,
 				WorldTransform ? WorldTransform->pos.y : 0.0f,
@@ -1455,18 +1458,18 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 #if defined(OBLIVION)
 		// Every flagged draw uploads, so a wet value never carries over to the next draw.
-		if (PixelShader->ShaderProg && PixelShader->isWetActor) {
+		if (!Bark && PixelShader->ShaderProg && PixelShader->isWetActor) {
 			TheShaderManager->ShaderConst.WetActor.Geometry.x = GetDrawWetness(Geometry);
 			TheShaderManager->ShaderConst.WetActor.Geometry.y = (VertexShader->hasNewHalfVector && VertexShader->ShaderProg) ? 0.0f : 1.0f;
 		}
 #endif
-		if (PixelShader->ShaderProg && PixelShader->isSkin) { //TODO this condition isnt quite right for all tree situations but it just so happens to work
+		if (!Bark && PixelShader->ShaderProg && PixelShader->isSkin) { //TODO this condition isnt quite right for all tree situations but it just so happens to work
 			TheShaderManager->ShaderConst.Geometry.Toggles.x = VertexShader->isSkin ? 1.0f : 0.0f;
 			TheShaderManager->ShaderConst.Geometry.Toggles.y = VertexShader->isTree ? 1.0f : 0.0f;
 			PixelShader->ShaderProg->SetPerGeomCT();
 		}
 #if defined(OBLIVION)
-		else if (PixelShader->ShaderProg && PixelShader->isWetActor) {
+		else if (!Bark && PixelShader->ShaderProg && PixelShader->isWetActor) {
 			PixelShader->ShaderProg->SetPerGeomCT();
 		}
 #endif
@@ -1483,10 +1486,11 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
 		bool SceneSideChannel = TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear;
 		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
-		TheShaderManager->BindPOMDepth(SceneSideChannel && PixelShader->ShaderProg &&
+		bool WritesSideChannel = Bark ? Bark->WritesRelief && OpaqueFirstPass : PixelShader->ShaderProg &&
 			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
-			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));
+			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry)));
+		TheShaderManager->BindPOMDepth(SceneSideChannel && WritesSideChannel);
 #endif
 
 		// Apply shadows at the main pass's first near-water draw: every receiver is
@@ -1506,8 +1510,8 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		if (FrameProfiler::ShaderDetail) {
 			unsigned int Flags = (VertexShader->isSkin ? FrameProfiler::Seg_Actor : 0) | (VertexShader->isTree ? FrameProfiler::Seg_Tree : 0) |
 				(VertexShader->isGrass ? FrameProfiler::Seg_Grass : 0) | (PixelShader->isNearWater ? FrameProfiler::Seg_NearWater : 0) |
-				(PixelShader->ShaderProg ? FrameProfiler::Seg_OurPS : 0) | (VertexShader->ShaderProg ? FrameProfiler::Seg_OurVS : 0);
-			FrameProfiler::GpuShaderSegment(PixelShader, PixelShader->ShaderName, VertexShader->ShaderName, Flags);
+				(Bark || PixelShader->ShaderProg ? FrameProfiler::Seg_OurPS : 0) | (VertexShader->ShaderProg ? FrameProfiler::Seg_OurVS : 0);
+			FrameProfiler::GpuShaderSegment(Bark ? (const void*)Bark : PixelShader, Bark ? Bark->Name : PixelShader->ShaderName, VertexShader->ShaderName, Flags);
 		}
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear && !ShellNearWaterPrepDone && PixelShader->isNearWater) {
@@ -1518,7 +1522,8 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 			PrepareShellNearWater();
 		}
 
-		if (PixelShader->ShaderProg && TheRenderManager->renderState->GetPixelShader() != PixelShader->ShaderHandle) PixelShader->ShaderProg->SetCT();
+		ShaderRecord* PixelProg = Bark ? Bark->Prog : PixelShader->ShaderProg;
+		if (PixelProg && TheRenderManager->renderState->GetPixelShader() != (Bark ? Bark->Handle : PixelShader->ShaderHandle)) PixelProg->SetCT();
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear) BindShellWaterPreWaterDepth(PixelShader);
 
@@ -1551,7 +1556,11 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 	{
 		FrameProfiler::Scope EngineScope(FrameProfiler::Buck_HookEngine);
 		LONGLONG EngineStart = CensusSlot >= 0 ? FrameProfiler::QpcNow() : 0;
+		// The engine binds the pass's handle inside this call; other objects share the shader, so put it back.
+		IDirect3DPixelShader9* StockHandle = Bark ? PixelShader->ShaderHandle : NULL;
+		if (Bark) PixelShader->ShaderHandle = Bark->Handle;
 		result = (this->*SetupShaderPrograms)(Geometry, SkinInstance, SkinPartition, GeometryBufferData, PropertyState, EffectState, WorldTransform, WorldBound);
+		if (Bark) PixelShader->ShaderHandle = StockHandle;
 		if (CensusSlot >= 0) DrawStats::AddEngineTicks(CensusSlot, FrameProfiler::QpcNow() - EngineStart);
 	}
 	if (PixelShader && PixelShader->isWaterSurface && WorldTransform && !*kIsRenderingReflectionPass &&

@@ -1,4 +1,5 @@
 #pragma once
+#include "BarkPassTable.h"
 
 #if defined(OBLIVION)
 static NiNode** RenderWindowNode = (NiNode**)0x00B42CF4;
@@ -19,6 +20,8 @@ public:
 	/// Our override outputs a sun half vector the stock shader never did (SLS2005, SLS2010), so OR's
 	/// legacy base-pass highlight, which used to read nothing there, is held off to keep dry actors unchanged.
 	bool					hasNewHalfVector;
+	/// The bark pass this vertex shader draws, or BarkPass_None (BarkParallax).
+	BarkPass				Bark;
 };
 
 class NiD3DPixelShaderEx : public NiD3DPixelShader {
@@ -53,6 +56,8 @@ public:
 	/// A depth-writing actor base-pass pixel shader whose override outputs the actor's smooth normal on
 	/// COLOR1 (ActorNormal.hlsl). By name only, like isPOMShadowWriter.
 	bool					isActorNormalWriter;
+	/// The bark pass this pixel shader draws when the vertex shader's matches, or BarkPass_None.
+	BarkPass				Bark;
 };
 
 class RenderManager: public NiDX9Renderer {

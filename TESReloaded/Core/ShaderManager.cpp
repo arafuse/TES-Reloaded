@@ -14,6 +14,7 @@
 #include "Wind.h"
 #include "RainProbe.h"
 #include "WetActors.h"
+#include "BarkParallax.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
 #if defined(NEWVEGAS)
@@ -592,6 +593,9 @@ bool ShaderRecord::LoadShader(const char* Name, const char* DirPostFix) {
 	else if (!memcmp(Name, "PAR", 3)) {
 		if (!TheSettingManager->SettingsMain.Shaders.POM) return false;
 		strcat(FileName, "POM");
+	}
+	else if (!memcmp(Name, "BARK", 4)) {
+		strcat(FileName, "POM"); // Loaded even with POM off: the menu can turn it on later.
 	}
 	else if (!memcmp(Name, "SKIN", 4)) {
 		if (!TheSettingManager->SettingsMain.Shaders.Skin) return false;
@@ -1332,6 +1336,9 @@ ShaderManager::ShaderManager() {
 	if (TheSettingManager->SettingsMain.Develop.CompileShaders) {
 		CompileShaders(ShadersPath);
 	}
+#if defined(OBLIVION)
+	BarkParallax::Load();
+#endif
 }
 
 void ShaderManager::CreateEffects() {

@@ -107,6 +107,7 @@ NiD3DVertexShader* ShaderIOHook::TrackCreateVertexShader(char* FileName, char* A
 	VertexShader->isSun = strstr(SunVertexShaders, VertexShader->ShaderName) != NULL;
 	VertexShader->isTree = strstr(TreeVertexShaders, VertexShader->ShaderName) != NULL;
 	VertexShader->isGrass = !memcmp(VertexShader->ShaderName, "GRASS", 5);
+	VertexShader->Bark = BarkPassForShader(VertexShader->ShaderName);
 	TheShaderManager->LoadShader(VertexShader);
 	VertexShader->hasNewHalfVector = VertexShader->ShaderProg && strstr(NewHalfVectorVertexShaders, VertexShader->ShaderName) != NULL;
 	return (NiD3DVertexShader*)VertexShader;
@@ -143,6 +144,7 @@ NiD3DPixelShader* ShaderIOHook::TrackCreatePixelShader(char* FileName, char* Arg
 	PixelShader->isNearWater = IsNearWaterShader(PixelShader->ShaderName);
 	PixelShader->isWaterSurface = IsWaterSurfaceShader(PixelShader->ShaderName);
 	PixelShader->isWetActor = strstr(WetActorPixelShaders, PixelShader->ShaderName) != NULL;
+	PixelShader->Bark = BarkPassForShader(PixelShader->ShaderName);
 	TheShaderManager->LoadShader(PixelShader);
 	// Name only: the menu can load or unload the override later, so the per-draw gate checks ShaderProg.
 	PixelShader->isPOMShadowWriter = strstr(POMShadowPixelShaders, PixelShader->ShaderName) != NULL;

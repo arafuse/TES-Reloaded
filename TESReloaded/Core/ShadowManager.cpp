@@ -1693,8 +1693,8 @@ void ShadowManager::RenderShadowMap(ShadowMapTypeEnum ShadowMapType, SettingsSha
 	// Enum order matches Near/Far/Ortho/Skin; composites have their own phase.
 	ScopeTimer profile(MinBlend ? Phase_TreeDraw : (ShadowPhase)(Phase_PassNear + (int)ShadowMapType));
 
-	// Never for composites: they draw only trees, whose leaves alpha-test anyway, and SetupAlphaTexture
-	// misreads a SpeedTree branch's property as a PP lighting one.
+	// Never for composites: they draw only trees, whose leaves alpha-test anyway and whose bark has no
+	// cutout (SetupAlphaTexture).
 	AlphaEnabled = ShadowsExteriors->AlphaEnabled[ShadowMapType] && !MinBlend;
 	// The caller set up the matrices and culled the pool to this map's frustum.
 	if (!ShadowMapSurface[ShadowMapType]) return;
@@ -2914,6 +2914,8 @@ void ShadowManager::SetupSpeedTreeBranchShader(NiGeometry* Geo, D3DXVECTOR4* Sha
 }
 
 void ShadowManager::SetupAlphaTexture(NiGeometry* Geo, BSShaderProperty* LProp, D3DXVECTOR4* ShadowData) {
+	// Bark diffuse alpha is a height map, not opacity: testing it would punch holes in the shadow.
+	if (*(void**)LProp == VFTSpeedTreeBranchShaderProperty) return;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
 	NiAlphaProperty* AProp = (NiAlphaProperty*)Geo->GetProperty(NiProperty::PropertyType::kType_Alpha);
 	if (AProp->flags & NiAlphaProperty::AlphaFlags::ALPHA_BLEND_MASK || AProp->flags & NiAlphaProperty::AlphaFlags::TEST_ENABLE_MASK) {
