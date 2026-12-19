@@ -17,9 +17,9 @@ hierarchy in Oblivion.exe):
 GameNi.h declares only the leaf side. `SpeedTreeBranchShader` (vtable 0x00A9459C) likewise derives from
 `ShadowLightShader`, which is why branches draw with the shared SLS pixel shaders.
 
-`ShadowManager::SetupAlphaTexture` casting a branch property to PP is therefore in bounds. Leaves never
-reach it. The installed bark diffuse alpha is a HEIGHT map (0.1-0.7), not opacity, so alpha-testing a
-branch against it (threshold 0.2 in ShadowMap.pso) would cut holes.
+The installed bark diffuse alpha is a HEIGHT map (0.1-0.7), not opacity; [[bark-parallax]] reads it.
+Alpha-testing a branch against it (threshold 0.2 in ShadowMap.pso) would cut holes, so
+`ShadowManager::SetupAlphaTexture` returns early for branch properties. Leaves never reach it.
 
 **How to apply:** test the vtable before any PP cast on a tree property: branch is safe, leaf is not.
 Related: [[speedtree-shader-variants]], [[shadow-bias-world-units]].

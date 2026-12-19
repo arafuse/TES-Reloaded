@@ -31,7 +31,7 @@ neighbour inside the offset band (white outlines at every junction — level mes
 corners). Even bit-exact all-pass depth would make neighbours poke through walls.
 
 **Shadow side channel instead:** the first-pass PSOs (`POMShadowPixelShaders` in ShaderIOHook.cpp:
-PAR 2000/2002/2004/2006/2010/2016/2018/2026 and land SLS2048) output `COLOR1` = (geometric view depth,
+PAR 2000/2002/2004/2006/2010/2016/2018/2026, land SLS2048 and bark BARK2003/2012/2018 ([[bark-parallax]])) output `COLOR1` = (geometric view depth,
 relief view depth); VSOs emit `DepthData : TEXCOORD8` = (clip.w, eye distance).
 `ShaderManager::BindPOMDepth` puts the G32R32F `TESR_POMDepthBuffer` on RT1 only under those draws in
 the main scene (ZWrite on, no blend) and it is cleared per main scene. ShadowsExteriors/ShadowsPoint
