@@ -112,12 +112,28 @@ namespace OcclusionCullMath {
 		return Mode_Cullable;
 	}
 
-	/// True only for the immediately previous far pass, in the same world, with the camera moved no
-	/// more than CutDistance since then. Anything else draws everything for a frame.
-	inline bool ResultsUsable(const SlotMeta& Slot, unsigned CurrentSerial, const float CameraPos[3], const void* WorldKey, float CutDistance) {
-		if (!Slot.Valid || Slot.Serial + 1 != CurrentSerial || Slot.WorldKey != WorldKey) return false;
+	/// True for a far pass 1 to MaxAge passes before this one, in the same world, with the camera moved
+	/// no more than CutDistance since then. Anything else draws everything for a frame.
+	inline bool ResultsUsable(const SlotMeta& Slot, unsigned CurrentSerial, const float CameraPos[3], const void* WorldKey, float CutDistance, unsigned MaxAge) {
+		unsigned Age = CurrentSerial - Slot.Serial;
+		if (!Slot.Valid || Age < 1 || Age > MaxAge || Slot.WorldKey != WorldKey) return false;
 		float D[3] = { CameraPos[0] - Slot.CameraPos[0], CameraPos[1] - Slot.CameraPos[1], CameraPos[2] - Slot.CameraPos[2] };
 		return Dot3(D, D) <= CutDistance * CutDistance;
+	}
+
+	/// World units added to a query bound's radius: one frame's camera move, plus the actor margin for
+	/// actors, for each pass the results are expected to wait before they are read.
+	inline float QueryMargin(float Move, float ActorMargin, bool Actor, unsigned ExpectedAge) {
+		float PerPass = Move + (Actor ? ActorMargin : 0.0f);
+		return PerPass * (float)(ExpectedAge ? ExpectedAge : 1);
+	}
+
+	/// The result age the next queries are sized for: rises at once to an older read, falls by one
+	/// pass per read of newer results, and holds when nothing was read (ReadAge 0).
+	inline unsigned NextExpectedAge(unsigned Current, unsigned ReadAge) {
+		if (ReadAge == 0) return Current;
+		if (ReadAge >= Current) return ReadAge;
+		return Current - 1;
 	}
 
 	/// Whether this frame reads last frame's results. Debug mode 2 (freeze) keeps reading only until

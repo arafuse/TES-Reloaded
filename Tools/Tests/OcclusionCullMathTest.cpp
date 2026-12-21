@@ -116,27 +116,54 @@ static SlotMeta Slot7() {
 
 static void ResultsUsableWhenConsecutive() {
 	float Cam0[3] = { 0, 0, 0 };
-	CHECK(ResultsUsable(Slot7(), 8, Cam0, &WorldA, 128.0f));
+	CHECK(ResultsUsable(Slot7(), 8, Cam0, &WorldA, 128.0f, 1));
 }
 
 static void ResultsUnusableWhenStale() {
 	float Cam0[3] = { 0, 0, 0 };
-	CHECK(!ResultsUsable(Slot7(), 9, Cam0, &WorldA, 128.0f));
+	CHECK(!ResultsUsable(Slot7(), 9, Cam0, &WorldA, 128.0f, 1));
 	SlotMeta S = Slot7();
 	S.Valid = false;
-	CHECK(!ResultsUsable(S, 8, Cam0, &WorldA, 128.0f));
+	CHECK(!ResultsUsable(S, 8, Cam0, &WorldA, 128.0f, 1));
 }
 
 static void ResultsUnusableAfterCameraCut() {
 	float Far[3] = { 0, 129, 0 };
 	float Near[3] = { 0, 127, 0 };
-	CHECK(!ResultsUsable(Slot7(), 8, Far, &WorldA, 128.0f));
-	CHECK(ResultsUsable(Slot7(), 8, Near, &WorldA, 128.0f));
+	CHECK(!ResultsUsable(Slot7(), 8, Far, &WorldA, 128.0f, 1));
+	CHECK(ResultsUsable(Slot7(), 8, Near, &WorldA, 128.0f, 1));
 }
 
 static void ResultsUnusableAcrossWorlds() {
 	float Cam0[3] = { 0, 0, 0 };
-	CHECK(!ResultsUsable(Slot7(), 8, Cam0, &WorldB, 128.0f));
+	CHECK(!ResultsUsable(Slot7(), 8, Cam0, &WorldB, 128.0f, 1));
+}
+
+static void ResultsUsableUpToMaxAge() {
+	float Cam0[3] = { 0, 0, 0 };
+	CHECK(ResultsUsable(Slot7(), 9, Cam0, &WorldA, 128.0f, 2));
+	CHECK(ResultsUsable(Slot7(), 11, Cam0, &WorldA, 128.0f, 4));
+	CHECK(!ResultsUsable(Slot7(), 12, Cam0, &WorldA, 128.0f, 4));
+}
+
+static void ResultsUnusableFromTheCurrentFrame() {
+	float Cam0[3] = { 0, 0, 0 };
+	CHECK(!ResultsUsable(Slot7(), 7, Cam0, &WorldA, 128.0f, 4));
+}
+
+static void QueryMarginGrowsWithResultAge() {
+	CHECK_NEAR(QueryMargin(10.0f, 48.0f, false, 1), 10.0, 1e-6);
+	CHECK_NEAR(QueryMargin(10.0f, 48.0f, true, 1), 58.0, 1e-6);
+	CHECK_NEAR(QueryMargin(10.0f, 48.0f, true, 3), 174.0, 1e-6);
+	CHECK_NEAR(QueryMargin(10.0f, 48.0f, false, 0), 10.0, 1e-6);
+}
+
+static void ExpectedAgeRisesAtOnceAndFallsByOne() {
+	CHECK(NextExpectedAge(1, 3) == 3);
+	CHECK(NextExpectedAge(3, 1) == 2);
+	CHECK(NextExpectedAge(2, 2) == 2);
+	CHECK(NextExpectedAge(1, 0) == 1);
+	CHECK(NextExpectedAge(4, 0) == 4);
 }
 
 static void FreezeReadsUntilASetIsCaptured() {
@@ -164,6 +191,10 @@ int main() {
 	ResultsUnusableAfterCameraCut();
 	ResultsUnusableAcrossWorlds();
 	FreezeReadsUntilASetIsCaptured();
+	ResultsUsableUpToMaxAge();
+	ResultsUnusableFromTheCurrentFrame();
+	QueryMarginGrowsWithResultAge();
+	ExpectedAgeRisesAtOnceAndFallsByOne();
 	std::printf("%d failures\n", Failures);
 	return Failures ? 1 : 0;
 }

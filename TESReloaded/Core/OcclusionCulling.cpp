@@ -4,7 +4,8 @@
 
 using namespace OcclusionCullMath;
 
-static const int	kRingSize			= 3;
+static const int	kRingSize			= 4;
+static const unsigned	kMaxResultAge		= kRingSize;
 static const UInt32	kNoQuery			= 0xFFFFFFFF;
 static const UInt32	kRectVertexSize		= 16;
 static const DWORD	kStatsIntervalMs	= 1000;
@@ -50,6 +51,9 @@ struct Stats {
 	UInt32	ActorsCulled;
 	UInt32	Dropped;
 	UInt32	Overflow;
+	UInt32	Waiting;
+	UInt32	ReadFrames;
+	UInt32	AgeSum;
 };
 
 static Slot							Ring[kRingSize];
@@ -66,6 +70,7 @@ static bool							DepthRowLogged = false;
 static bool							FrozenSetCaptured = false;
 static Stats						Totals = {};
 static DWORD						StatsStart = 0;
+static unsigned						ExpectedAge = 1;
 
 static UInt64 MakeKey(TESObjectREFR* Ref, NiNode* Node) {
 	return ((UInt64)(UInt32)Ref << 32) | (UInt32)Node;
@@ -140,6 +145,7 @@ static void ReleaseResources() {
 		Ring[s].Entries.clear();
 		Ring[s].Meta.Valid = false;
 	}
+	ExpectedAge = 1;
 	if (RectVB) { RectVB->Release(); RectVB = NULL; }
 	RectVBCapacity = 0;
 	HiddenSet.clear();
@@ -151,25 +157,47 @@ static void ReleaseResources() {
 }
 
 static bool HoldsResources() {
-	return RectVB || !Ring[0].Queries.empty() || !Ring[1].Queries.empty() || !Ring[2].Queries.empty() || !HiddenSet.empty();
+	if (RectVB || !HiddenSet.empty()) return true;
+	for (int s = 0; s < kRingSize; s++) if (!Ring[s].Queries.empty()) return true;
+	return false;
 }
 
-/// Turns last frame's queries into HiddenSet. Returns false (and leaves HiddenSet empty) when those
-/// results may not be used this frame.
+/// Whether every query of a slot has its answer: the GPU finishes a slot's queries in the order they
+/// were issued, so the last one answering means the rest have.
+static bool SlotReady(Slot& S) {
+	if (S.Entries.empty()) return false;
+	DWORD Pixels = 0;
+	return S.Queries[S.Entries.back().Query]->GetData(&Pixels, sizeof(DWORD), 0) == S_OK;
+}
+
+/// Turns the newest far pass's queries that have all answered, up to kMaxResultAge passes old, into
+/// HiddenSet; a GPU running frames behind the CPU leaves the last pass's queries unanswered. Returns
+/// false (and leaves HiddenSet empty) when no recent pass's results may be used this frame.
 static bool ReadPreviousResults(const float CameraPos[3], const void* WorldKey, Stats& Frame) {
-	Slot& Previous = Ring[(Serial - 1) % kRingSize];
 	HiddenSet.clear();
-	if (!ResultsUsable(Previous.Meta, Serial, CameraPos, WorldKey, TheSettingManager->SettingsMain.Main.OcclusionCameraCutDistance)) return false;
-	for (const QueryEntry& Entry : Previous.Entries) {
-		DWORD Pixels = 0;
-		HRESULT hr = Previous.Queries[Entry.Query]->GetData(&Pixels, sizeof(DWORD), 0);
-		if (hr == S_OK) {
-			Frame.Ready++;
-			if (Pixels == 0) HiddenSet.insert(Entry.Key);
+	float CutDistance = TheSettingManager->SettingsMain.Main.OcclusionCameraCutDistance;
+	bool AnyUsable = false;
+	for (unsigned Age = 1; Age <= kMaxResultAge; Age++) {
+		Slot& Previous = Ring[(Serial - Age) % kRingSize];
+		if (!ResultsUsable(Previous.Meta, Serial, CameraPos, WorldKey, CutDistance, kMaxResultAge)) continue;
+		AnyUsable = true;
+		if (!SlotReady(Previous)) continue;
+		for (const QueryEntry& Entry : Previous.Entries) {
+			DWORD Pixels = 0;
+			HRESULT hr = Previous.Queries[Entry.Query]->GetData(&Pixels, sizeof(DWORD), 0);
+			if (hr == S_OK) {
+				Frame.Ready++;
+				if (Pixels == 0) HiddenSet.insert(Entry.Key);
+			}
+			else if (hr == S_FALSE) Frame.NotReady++;
 		}
-		else if (hr == S_FALSE) Frame.NotReady++;
+		Frame.ReadFrames = 1;
+		Frame.AgeSum = Age;
+		ExpectedAge = NextExpectedAge(ExpectedAge, Age);
+		return true;
 	}
-	return true;
+	if (AnyUsable) Frame.Waiting = 1;
+	return AnyUsable;
 }
 
 /// Appends one cell's candidates, counting the references that are always drawn instead. With Cull
@@ -223,6 +251,9 @@ static void LogStats(const Stats& Frame) {
 	Totals.Hidden += Frame.Hidden;
 	Totals.Culled += Frame.Culled;
 	Totals.Dropped += Frame.Dropped;
+	Totals.Waiting += Frame.Waiting;
+	Totals.ReadFrames += Frame.ReadFrames;
+	Totals.AgeSum += Frame.AgeSum;
 	Totals.ActorsNear += Frame.ActorsNear;
 	Totals.Actors += Frame.Actors;
 	Totals.ActorsHidden += Frame.ActorsHidden;
@@ -231,9 +262,10 @@ static void LogStats(const Stats& Frame) {
 	if (!StatsStart) StatsStart = Now;
 	if (Now - StatsStart < kStatsIntervalMs) return;
 	float N = (float)Totals.Frames;
-	Logger::Log("[Occlusion] per far pass over %u: candidates %.0f, always drawn %.0f, queried %.0f, ready %.0f, not ready %.0f, hidden %.0f, culled %.0f; dropped frames %u, overflow frames %u",
+	Logger::Log("[Occlusion] per far pass over %u: candidates %.0f, always drawn %.0f, queried %.0f, ready %.0f, not ready %.0f, hidden %.0f, culled %.0f; dropped frames %u, waiting frames %u, overflow frames %u; result age %.2f, query margin age %u",
 		Totals.Frames, Totals.Candidates / N, Totals.AlwaysDrawn / N, Totals.Queried / N, Totals.Ready / N, Totals.NotReady / N,
-		Totals.Hidden / N, Totals.Culled / N, Totals.Dropped, Totals.Overflow);
+		Totals.Hidden / N, Totals.Culled / N, Totals.Dropped, Totals.Waiting, Totals.Overflow,
+		Totals.ReadFrames ? (float)Totals.AgeSum / Totals.ReadFrames : 0.0f, ExpectedAge);
 	if (TheSettingManager->SettingsMain.Main.OcclusionCullActors)
 		Logger::Log("[Occlusion]   actors: always drawn %.1f, candidates %.1f, hidden %.1f, culled %.1f",
 			Totals.ActorsNear / N, Totals.Actors / N, Totals.ActorsHidden / N, Totals.ActorsCulled / N);
@@ -354,7 +386,7 @@ void IssueOcclusionQueries() {
 		if (Current.Entries.size() >= Capacity) { Overflow = true; break; }
 		float Center[3] = { C.Bound->Center.x, C.Bound->Center.y, C.Bound->Center.z };
 		QueryRect Rect;
-		float Margin = Move + (C.Actor ? Settings->OcclusionActorMargin : 0.0f);
+		float Margin = QueryMargin(Move, Settings->OcclusionActorMargin, C.Actor, ExpectedAge);
 		if (ProjectBoundRect(Cam, Center, C.Bound->Radius + Margin,(float)Viewport.X, (float)Viewport.Y, (float)Viewport.Width, (float)Viewport.Height, &Rect) != Rect_Ok) continue;
 		UInt32 Index = (UInt32)Current.Entries.size();
 		if (Index == Current.Queries.size()) {
@@ -426,6 +458,7 @@ void ResetOcclusionCull() {
 	HiddenSet.clear();
 	FrozenSetCaptured = false;
 	IssueCameraValid = false;
+	ExpectedAge = 1;
 }
 
 bool OcclusionCullFlagsHeld() {
