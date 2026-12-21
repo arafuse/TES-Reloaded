@@ -1,6 +1,6 @@
 ---
 name: occlusion-culling
-description: "One-frame-lag occlusion culling of the far pass (OcclusionCulling.cpp, [Main] OcclusionCulling, on by default) took the dense-town spot 33.8 -> 25.3 ms for 0.44 ms of its own CPU; the placement and key rules it depends on"
+description: "Occlusion culling (newest answered results up to 4 passes old) of the far pass (OcclusionCulling.cpp, [Main] OcclusionCulling, on by default) took the dense-town spot 33.8 -> 25.3 ms for 0.44 ms of its own CPU; the placement and key rules it depends on"
 metadata:
   type: project
 ---
@@ -41,6 +41,7 @@ and the tracked template INI both 1). Pure math lives in `OcclusionCullMath.h`
 - **Depth row:** the query depth is computed from the far pass's [M=15, F=400000] frustum with `FarPassDepth`, not from the NiCamera matrix (it matches the device's: `_33 1.000038`, `_43 -15.0006`; debug 1 logs both once).
 - **Keys, not pointers:** results are keyed by the (ref, root node) pair and applied only to references found again in this frame's cell walk. A stale pointer is never dereferenced, so a cell that unloads between frames can't crash it.
 - **Query results:** read them with `GetData(..., 0)` only, and treat S_FALSE as visible. Never read them back through LockRect; see [[d3d9-gpu-readback-stall]].
+- **Result age:** when the game is GPU-bound, the previous pass's queries are almost never answered by the next far pass. One 4K HDR10 session logged `ready 0, not ready 381` and culled nothing. So the culler reads the newest slot (a ring of 4) whose last query has answered, up to 4 passes old. Query bounds grow by (camera move + actor margin) × the expected age (`NextExpectedAge`: rises at once, falls by one per read). The stats line reports `waiting frames` (no slot ready yet) and the mean `result age`.
 - **Candidate types:** statics, containers, doors, furniture, activators and items, plus characters and creatures by exact vtable (0xA6FC9C / 0xA710F4; the actor lists also hold spell projectiles) when `OcclusionCullActors` is set. Lights, trees, grass and the player are never candidates. Bounds that reach below the water plane are always drawn, because they show through refraction.
 - **Debug modes (`[Develop] OcclusionCullDebug`, read at load):** 1 logs stats each second; 2 freezes the first non-empty hidden set after a load (save at the spot to inspect; holes show in the wrong places only when you walk away from the frozen spot); 3 measures only and never culls.
 - **The water reflection pass is not culled** ([[reflection-occlusion-not-worth-it]]).
