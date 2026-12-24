@@ -12,6 +12,15 @@ const int kDirtyChunk = 8;
 const int kChunks = kSize / kDirtyChunk;
 const uint64_t kAllChunks = ~0ull;
 
+// Feet clearance, in world units, up to which a layer is pressed fully and from which it is not pressed at all.
+// The full range absorbs the gap a character controller leaves on slopes; the end follows typical plant heights.
+struct ClearanceRange { float Full, None; };
+const ClearanceRange kClearance[Layer_Count] = {
+	{16.0f, 80.0f},		// Layer_Tall
+	{12.0f, 32.0f},		// Layer_Ground
+	{48.0f, 160.0f},	// Layer_Shrub
+};
+
 float MinF(float A, float B) { return A < B ? A : B; }
 float MaxF(float A, float B) { return A > B ? A : B; }
 int MinI(int A, int B) { return A < B ? A : B; }
@@ -58,6 +67,10 @@ float SpringWeight(float Age, float Recovery, float Springiness) {
 	float T = Age / Recovery;
 	if (T >= 1.0f) return 0.0f;
 	return (1.0f - T) * std::cos(SpringOmega(Springiness) * T);
+}
+
+float ClearanceStrength(LayerId Id, float Clearance) {
+	return 1.0f - SmoothStep(kClearance[Id].Full, kClearance[Id].None, Clearance);
 }
 
 Map::Map(float CellSize, bool WithGround) : CellSizeValue(CellSize) {
@@ -228,9 +241,9 @@ bool Map::InWindow(int CellX, int CellY) const {
 		&& CellY >= OriginCellY && CellY < OriginCellY + kSize;
 }
 
-void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
+void Map::StampLayer(LayerId Id, const Source& S, float Radius, float Strength) {
 	Layer& L = Layers[Id];
-	if (Radius <= 0.0f || !L.Enabled) return;
+	if (Radius <= 0.0f || Strength <= 0.0f || !L.Enabled) return;
 	float Reach = Radius + kStampMarginCells * CellSizeValue;
 	int X0 = MaxI(CellOf(S.X - Reach), OriginCellX);
 	int X1 = MinI(CellOf(S.X + Reach), OriginCellX + kSize - 1);
@@ -250,17 +263,17 @@ void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
 			float DirY = D > 0.0f ? DY / D : 0.0f;
 			if (Id != Layer_Ground) {
 				float T = Saturate(D / Radius);
-				float Influence = 1.0f - Smooth01(T);
+				float Influence = Strength * (1.0f - Smooth01(T));
 				float Fade = SmoothStep(0.0f, 0.3f, T);
 				VecX = DirX * Influence * Fade;
 				VecY = DirY * Influence * Fade;
 				Peak = Influence;
 			} else {
 				float Spread = Saturate(1.0f - D / Radius);
-				float Pull = D * Spread * Spread / kPullScale;
+				float Pull = Strength * D * Spread * Spread / kPullScale;
 				VecX = DirX * Pull;
 				VecY = DirY * Pull;
-				Peak = SmoothStep(Radius, 0.35f * Radius, D);
+				Peak = Strength * SmoothStep(Radius, 0.35f * Radius, D);
 			}
 
 			int Col = PosMod(CX);
@@ -293,9 +306,9 @@ void Map::StampLayer(LayerId Id, const Source& S, float Radius) {
 
 void Map::Stamp(const Source& S) {
 	if (!HasWindow) return;
-	StampLayer(Layer_Tall, S, S.TallRadius);
-	StampLayer(Layer_Ground, S, S.GroundRadius);
-	StampLayer(Layer_Shrub, S, S.ShrubRadius);
+	StampLayer(Layer_Tall, S, S.TallRadius, ClearanceStrength(Layer_Tall, S.Clearance));
+	StampLayer(Layer_Ground, S, S.GroundRadius, ClearanceStrength(Layer_Ground, S.Clearance));
+	StampLayer(Layer_Shrub, S, S.ShrubRadius, ClearanceStrength(Layer_Shrub, S.Clearance));
 }
 
 void Map::CollectDirty(LayerId Id, std::vector<Rect>& Out) {

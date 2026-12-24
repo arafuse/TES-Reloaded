@@ -2139,7 +2139,7 @@ static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESO
 					float distSq = dx * dx + dy * dy;
 					if (distSq < maxTrackDistSq) {
 						float scale = GrassActorRadiusScale(ref);
-						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, scale }, distSq };
+						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, ref->pos.z, scale }, distSq };
 						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
 						float cullRadius = collisionRadius * scale + kGrassActorHalfHeight + kGrassViewMargin;
 						if (GrassSphereInView(cull, ref->pos.x, ref->pos.y, ref->pos.z + kGrassActorHalfHeight, cullRadius))
@@ -2218,7 +2218,7 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 
 	GrassTrail::Stamper stampers[1 + kGrassMaxTrailActors];
 	int stamperCount = 0;
-	stampers[stamperCount++] = { Player->refID, Player->pos.x, Player->pos.y, playerScale };
+	stampers[stamperCount++] = { Player->refID, Player->pos.x, Player->pos.y, Player->pos.z, playerScale };
 	for (int i = 0; i < trailActorCount; i++)
 		stampers[stamperCount++] = trailActors[i].stamper;
 	GrassTrail::Constants trailConsts = {};
