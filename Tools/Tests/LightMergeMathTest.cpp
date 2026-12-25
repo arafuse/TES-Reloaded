@@ -455,6 +455,35 @@ static void CountsMixedAndColorSplit() {
 	CHECK(N.ColorSplit == 0);
 }
 
+// A light whose radius drops to 0 inside a group counts as gone: no division by it reaches an output.
+static void RadiusDropsToZeroInGroup() {
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 300) };
+		C.Update(L, 2, PMixed, 0.0f, true);
+		L[0].Radius = L[1].Radius = 0.0f;
+		C.Update(L, 2, PMixed, 0.1f, false);
+		for (int i = 0; i < 2; i++) {
+			CHECK(Out(C, i).Role == Role_Solo);
+			CHECK_NEAR(Out(C, i).ColorScale, 1.0, 1e-6);
+			CHECK_NEAR(Out(C, i).Radius, 0.0, 1e-6);
+			CHECK_NEAR(Out(C, i).Pos[0], L[i].Pos[0], 1e-6);
+		}
+	}
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, -100, 300), Sized(&KeyC, 100, 300) };
+		C.Update(L, 3, PMixed, 0.0f, true);
+		CHECK(Out(C, 0).Role == Role_Leader);
+		L[0].Radius = 0.0f;
+		C.Update(L, 3, PMixed, 0.1f, false);
+		CHECK(Out(C, 0).Role == Role_Solo);
+		CHECK(Out(C, 1).Role == Role_Leader);
+		CHECK_NEAR(Out(C, 1).ColorScale, 1.41421, 1e-4);
+		CHECK(Out(C, 2).Hidden);
+	}
+}
+
 int main() {
 	TwoMatchingSnap();
 	ThreeMatchingLeaderNearestCentroid();
@@ -486,6 +515,7 @@ int main() {
 	LoweredRatioFadesOut();
 	LanternWalksOff();
 	CountsMixedAndColorSplit();
+	RadiusDropsToZeroInGroup();
 	if (Failures) { std::printf("LightMergeMath: %d check(s) failed\n", Failures); return 1; }
 	std::printf("LightMergeMath: all tests passed\n");
 	return 0;

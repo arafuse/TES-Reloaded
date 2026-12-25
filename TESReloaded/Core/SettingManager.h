@@ -284,7 +284,7 @@ struct SettingsMainStruct {
 		float	JoinDistance;		// a matching light this close to a cluster's centroid joins it
 		float	LeaveDistance;		// a member leaves only beyond this (> JoinDistance)
 		float	FadeTime;			// seconds a light takes to fade into or out of a cluster
-		float	BrightnessExponent;	// leader brightness = (1 + absorbed)^exponent; 0.5 = sqrt(N)
+		float	BrightnessExponent;	// leader brightness = (sum of (radius / group radius)^2)^exponent; 0.5 = sqrt(N) for equal lights
 		float	ColorTolerance;		// max per-channel diffuse difference for two lights to match
 		float	RadiusRatio;		// max ratio of largest to smallest radius in a cluster
 	};

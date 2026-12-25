@@ -179,11 +179,15 @@ namespace LightMergeMath {
 	public:
 		void Reset() { Clusters.clear(); Outputs_.clear(); }
 
-		/// Snap = true sets every weight to its target (load, cell change, FadeTime <= 0).
+		/// Snap = true sets every weight to its target (load, cell change, FadeTime <= 0). A light
+		/// without a radius counts as gone, since the group values divide by it.
 		void Update(const LightInput* Lights, int Count, const Params& P, float DeltaSeconds, bool Snap) {
 			Index.clear();
-			for (int i = 0; i < Count; i++) Index[Lights[i].Key] = i;
 			Assigned.assign(Count, 0);
+			for (int i = 0; i < Count; i++) {
+				if (Lights[i].Radius > 0.0f) Index[Lights[i].Key] = i;
+				else Assigned[i] = 1;
+			}
 
 			UpdateExistingClusters(Lights, P);
 			JoinExistingClusters(Lights, Count, P);
