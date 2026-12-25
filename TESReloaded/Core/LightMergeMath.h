@@ -13,13 +13,15 @@ namespace LightMergeMath {
 
 	/// Tuning, from the [LightMerge] INI section.
 	struct Params {
-		float JoinDistance, LeaveDistance, FadeTime, BrightnessExponent, ColorTolerance, RadiusTolerance;
+		float JoinDistance, LeaveDistance, FadeTime, BrightnessExponent, ColorTolerance, RadiusRatio;
 	};
 
 	/// Params made safe to cluster with: LeaveDistance below JoinDistance would make a member between
-	/// the two flip its target every frame, so Leave is raised to Join.
+	/// the two flip its target every frame, so Leave is raised to Join. A RadiusRatio below 1 would
+	/// match nothing, so it is raised to 1 (equal radii).
 	inline Params Sanitize(Params P) {
 		if (P.LeaveDistance < P.JoinDistance) P.LeaveDistance = P.JoinDistance;
+		if (P.RadiusRatio < 1.0f) P.RadiusRatio = 1.0f;
 		return P;
 	}
 
@@ -62,11 +64,21 @@ namespace LightMergeMath {
 		return std::sqrt(X * X + Y * Y + Z * Z);
 	}
 
-	/// True when two lights are the same light for merging: every color channel and the radius within tolerance.
-	inline bool Matches(const LightInput& A, const LightInput& B, const Params& P) {
+	/// True when lights whose radii span Min to Max may share a group. A light without a radius never may.
+	inline bool RadiiFit(float Min, float Max, float Ratio) {
+		return Min > 0.0f && Max <= Min * Ratio;
+	}
+
+	/// True when every color channel of two lights is within the tolerance.
+	inline bool SameColor(const LightInput& A, const LightInput& B, const Params& P) {
 		for (int i = 0; i < 3; i++)
 			if (std::fabs(A.Color[i] - B.Color[i]) > P.ColorTolerance) return false;
-		return std::fabs(A.Radius - B.Radius) <= P.RadiusTolerance;
+		return true;
+	}
+
+	/// True when two lights may merge with each other: the same color, and radii within the ratio.
+	inline bool Matches(const LightInput& A, const LightInput& B, const Params& P) {
+		return SameColor(A, B, P) && RadiiFit(std::fmin(A.Radius, B.Radius), std::fmax(A.Radius, B.Radius), P.RadiusRatio);
 	}
 
 	/// A light's share of a group reaching GroupRadius: the ratio of the ground areas they cover, so
@@ -202,6 +214,19 @@ namespace LightMergeMath {
 			return It == Index.end() ? -1 : It->second;
 		}
 
+		/// True when the candidate's radius fits every member that is not fading out, not just the leader.
+		bool FitsGroup(const Cluster& C, const LightInput* Lights, const LightInput& Candidate, const Params& P) const {
+			float LeaderRadius = Lights[Find(C.Leader)].Radius;
+			float Min = std::fmin(Candidate.Radius, LeaderRadius), Max = std::fmax(Candidate.Radius, LeaderRadius);
+			for (const Member& M : C.Followers) {
+				if (M.Target <= 0.0f) continue;
+				float Radius = Lights[Find(M.Key)].Radius;
+				Min = std::fmin(Min, Radius);
+				Max = std::fmax(Max, Radius);
+			}
+			return RadiiFit(Min, Max, P.RadiusRatio);
+		}
+
 		void UpdateExistingClusters(const LightInput* Lights, const Params& P) {
 			for (size_t c = 0; c < Clusters.size(); ) {
 				Cluster& C = Clusters[c];
@@ -229,7 +254,7 @@ namespace LightMergeMath {
 					float Dist = Distance(L.Pos, C.Centroid);
 					if (C.Dissolving || !Valid) M.Target = 0.0f;
 					else if (M.Target > 0.0f) M.Target = Dist <= P.LeaveDistance ? 1.0f : 0.0f;
-					else M.Target = Dist <= P.JoinDistance ? 1.0f : 0.0f;
+					else M.Target = Dist <= P.JoinDistance && FitsGroup(C, Lights, L, P) ? 1.0f : 0.0f;
 				}
 				c++;
 			}
@@ -266,7 +291,7 @@ namespace LightMergeMath {
 				Cluster* Best = nullptr;
 				float BestDist = P.JoinDistance;
 				for (Cluster& C : Clusters) {
-					if (C.Dissolving || !Matches(Lights[Find(C.Leader)], Lights[i], P)) continue;
+					if (C.Dissolving || !SameColor(Lights[Find(C.Leader)], Lights[i], P) || !FitsGroup(C, Lights, Lights[i], P)) continue;
 					float Dist = Distance(Lights[i].Pos, C.Centroid);
 					if (Dist <= BestDist) { BestDist = Dist; Best = &C; }
 				}
@@ -281,9 +306,15 @@ namespace LightMergeMath {
 			for (int i = 0; i < Count; i++) {
 				if (Assigned[i] || !Lights[i].Eligible) continue;
 				Group.assign(1, i);
+				float Min = Lights[i].Radius, Max = Lights[i].Radius;
 				for (int j = 0; j < Count; j++) {
-					if (j == i || Assigned[j] || !Lights[j].Eligible || !Matches(Lights[i], Lights[j], P)) continue;
-					if (Distance(Lights[i].Pos, Lights[j].Pos) <= P.JoinDistance) Group.push_back(j);
+					if (j == i || Assigned[j] || !Lights[j].Eligible || !SameColor(Lights[i], Lights[j], P)) continue;
+					if (Distance(Lights[i].Pos, Lights[j].Pos) > P.JoinDistance) continue;
+					float NewMin = std::fmin(Min, Lights[j].Radius), NewMax = std::fmax(Max, Lights[j].Radius);
+					if (!RadiiFit(NewMin, NewMax, P.RadiusRatio)) continue;
+					Min = NewMin;
+					Max = NewMax;
+					Group.push_back(j);
 				}
 				if (Group.size() < 2) continue;
 				std::sort(Group.begin(), Group.end());

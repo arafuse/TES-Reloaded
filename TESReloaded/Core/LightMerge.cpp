@@ -369,7 +369,7 @@ namespace {
 
 	LightMergeMath::Params CurrentParams() {
 		const SettingsMainStruct::LightMergeStruct& S = TheSettingManager->SettingsMain.LightMerge;
-		LightMergeMath::Params P = { S.JoinDistance, S.LeaveDistance, S.FadeTime, S.BrightnessExponent, S.ColorTolerance, S.RadiusTolerance };
+		LightMergeMath::Params P = { S.JoinDistance, S.LeaveDistance, S.FadeTime, S.BrightnessExponent, S.ColorTolerance, S.RadiusRatio };
 		return LightMergeMath::Sanitize(P);
 	}
 

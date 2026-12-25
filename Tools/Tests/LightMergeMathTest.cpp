@@ -11,7 +11,7 @@ static int Failures = 0;
 
 static const Params P = { 128.0f, 192.0f, 0.5f, 0.5f, 0.02f, 1.0f };
 
-static int KeyA, KeyB, KeyC, KeyD;
+static int KeyA, KeyB, KeyC, KeyD, KeyE;
 
 static LightInput Torch(const void* Key, float X, float Y = 0.0f, float Z = 0.0f) {
 	LightInput L = {};
@@ -65,18 +65,6 @@ static void ColorMismatchStaysSolo() {
 	CHECK_NEAR(Out(C, 1).ColorScale, 1.0, 1e-6);
 	CHECK_NEAR(Out(C, 1).Pos[0], 100.0, 1e-6);
 	CHECK_NEAR(Out(C, 1).Radius, 300.0, 1e-6);
-}
-
-static void MatchesWithinTolerance() {
-	LightInput A = Torch(&KeyA, 0), B = Torch(&KeyB, 0);
-	B.Color[1] = 0.61f;
-	B.Radius = 300.5f;
-	CHECK(Matches(A, B, P));
-	B.Radius = 302.0f;
-	CHECK(!Matches(A, B, P));
-	B.Radius = 300.0f;
-	B.Color[2] = 0.35f;
-	CHECK(!Matches(A, B, P));
 }
 
 static void IneligibleNeverJoins() {
@@ -285,7 +273,7 @@ static void TrueLightReachMatchesEngine() {
 	CHECK(ReachesSphere(L, Behind, 50.0f));
 }
 
-static const Params PMixed = { 128.0f, 192.0f, 0.5f, 0.5f, 0.02f, 1000.0f };
+static const Params PMixed = { 128.0f, 192.0f, 0.5f, 0.5f, 0.02f, 2.0f };
 
 static LightInput Sized(const void* Key, float X, float Radius) {
 	LightInput L = Torch(Key, X);
@@ -363,11 +351,98 @@ static void MergedLightCoversEveryMember() {
 	}
 }
 
+static void MatchesWithinLimits() {
+	LightInput A = Sized(&KeyA, 0, 400), B = Sized(&KeyB, 0, 800);
+	CHECK(Matches(A, B, PMixed));
+	CHECK(Matches(B, A, PMixed));
+	B.Radius = 801.0f;
+	CHECK(!Matches(A, B, PMixed));
+	B.Radius = 400.5f;
+	CHECK(!Matches(A, B, P));
+	B.Radius = 400.0f;
+	B.Color[1] = 0.61f;
+	CHECK(Matches(A, B, P));
+	B.Color[2] = 0.35f;
+	CHECK(!Matches(A, B, P));
+	A = Sized(&KeyA, 0, 0);
+	B = Sized(&KeyB, 0, 0);
+	CHECK(!Matches(A, B, PMixed));
+	Params Low = PMixed;
+	Low.RadiusRatio = 0.0f;
+	CHECK_NEAR(Sanitize(Low).RadiusRatio, 1.0, 1e-6);
+}
+
+static void RatioCoversWholeGroup() {
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 50, 1280), Sized(&KeyC, -50, 400) };
+		for (int i = 0; i < 3; i++) {
+			C.Update(L, 3, PMixed, 0.0f, true);
+			CHECK(Out(C, 0).Role != Role_Solo);
+			CHECK(Out(C, 1).Role != Role_Solo);
+			CHECK(Out(C, 2).Role == Role_Solo);
+		}
+	}
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 50, 1280), Sized(&KeyE, -50, 1280), Sized(&KeyC, 10, 400) };
+		C.Update(L, 3, PMixed, 0.0f, true);
+		CHECK(Out(C, 0).Role == Role_Leader);
+		C.Update(L, 4, PMixed, 0.0f, true);
+		CHECK(Out(C, 3).Role == Role_Solo);
+	}
+}
+
+static void ReturningMemberMustFit() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 60, 1280), Sized(&KeyD, -70, 640), Sized(&KeyC, 10, 400) };
+	C.Update(L, 3, PMixed, 0.0f, true);
+	CHECK(Out(C, 0).Role == Role_Leader);
+	L[1].Pos[0] = 225.0f;
+	C.Update(L, 4, PMixed, 0.4f, false);
+	CHECK(Out(C, 3).Role == Role_Follower);
+	CHECK_NEAR(Out(C, 1).Weight, 0.2, 1e-5);
+	L[1].Pos[0] = 60.0f;
+	C.Update(L, 4, PMixed, 0.4f, false);
+	CHECK(Out(C, 1).Role == Role_Solo);
+	CHECK(Out(C, 2).Hidden);
+	CHECK(Out(C, 3).Hidden);
+}
+
+static void LoweredRatioFadesOut() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 600) };
+	C.Update(L, 2, PMixed, 0.0f, true);
+	C.Update(L, 2, P, 0.25f, false);
+	CHECK(Out(C, 0).Role == Role_Follower);
+	CHECK_NEAR(Out(C, 0).Weight, 0.5, 1e-6);
+	C.Update(L, 2, P, 0.25f, false);
+	CHECK(Out(C, 0).Role == Role_Solo);
+	CHECK(Out(C, 1).Role == Role_Solo);
+}
+
+static void LanternWalksOff() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 10, 640), Sized(&KeyC, 60, 1280) };
+	C.Update(L, 3, PMixed, 0.0f, true);
+	int Regroups = 0;
+	bool WasMerged = true;
+	for (int i = 0; i < 200; i++) {
+		if (L[2].Pos[0] < 600.0f) L[2].Pos[0] += 5.0f;
+		C.Update(L, 3, PMixed, 0.016f, false);
+		bool Merged = Out(C, 0).Role != Role_Solo;
+		if (Merged && !WasMerged) Regroups++;
+		WasMerged = Merged;
+	}
+	CHECK(Regroups <= 1);
+	CHECK(Out(C, 0).Hidden != Out(C, 1).Hidden);
+	CHECK(Out(C, 2).Role == Role_Solo);
+}
+
 int main() {
 	TwoMatchingSnap();
 	ThreeMatchingLeaderNearestCentroid();
 	ColorMismatchStaysSolo();
-	MatchesWithinTolerance();
 	IneligibleNeverJoins();
 	FadeIsContinuous();
 	HysteresisHolds();
@@ -389,6 +464,11 @@ int main() {
 	LargeLightFadesIn();
 	FadeHasNoJumps();
 	MergedLightCoversEveryMember();
+	MatchesWithinLimits();
+	RatioCoversWholeGroup();
+	ReturningMemberMustFit();
+	LoweredRatioFadesOut();
+	LanternWalksOff();
 	if (Failures) { std::printf("LightMergeMath: %d check(s) failed\n", Failures); return 1; }
 	std::printf("LightMergeMath: all tests passed\n");
 	return 0;

@@ -286,7 +286,7 @@ struct SettingsMainStruct {
 		float	FadeTime;			// seconds a light takes to fade into or out of a cluster
 		float	BrightnessExponent;	// leader brightness = (1 + absorbed)^exponent; 0.5 = sqrt(N)
 		float	ColorTolerance;		// max per-channel diffuse difference for two lights to match
-		float	RadiusTolerance;	// max radius difference for two lights to match
+		float	RadiusRatio;		// max ratio of largest to smallest radius in a cluster
 	};
 	
 	struct FlyCamStruct {

@@ -495,8 +495,8 @@ SettingManager::SettingManager() {
 	SettingsMain.LightMerge.BrightnessExponent = atof(value);
 	GetPrivateProfileStringA("LightMerge", "ColorTolerance", "0.02", value, SettingStringBuffer, Filename);
 	SettingsMain.LightMerge.ColorTolerance = atof(value);
-	GetPrivateProfileStringA("LightMerge", "RadiusTolerance", "1.0", value, SettingStringBuffer, Filename);
-	SettingsMain.LightMerge.RadiusTolerance = atof(value);
+	GetPrivateProfileStringA("LightMerge", "RadiusRatio", "2.0", value, SettingStringBuffer, Filename);
+	SettingsMain.LightMerge.RadiusRatio = atof(value);
 	SettingsMain.FlyCam.Enabled = GetPrivateProfileIntA("FlyCam", "Enabled", 0, Filename);
 	GetPrivateProfileStringA("FlyCam", "ScrollMultiplier", "2.0", value, SettingStringBuffer, Filename);
 	SettingsMain.FlyCam.ScrollMultiplier = atof(value);
@@ -1602,7 +1602,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("LightMerge", "FadeTime", ToString(SettingsMain.LightMerge.FadeTime).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("LightMerge", "BrightnessExponent", ToString(SettingsMain.LightMerge.BrightnessExponent).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("LightMerge", "ColorTolerance", ToString(SettingsMain.LightMerge.ColorTolerance).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("LightMerge", "RadiusTolerance", ToString(SettingsMain.LightMerge.RadiusTolerance).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("LightMerge", "RadiusRatio", ToString(SettingsMain.LightMerge.RadiusRatio).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Dodge", "DoubleTapTime", ToString(SettingsMain.Dodge.DoubleTapTime).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("FlyCam", "KeyAdd", ToString(SettingsMain.FlyCam.KeyAdd).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("FlyCam", "KeySubtract", ToString(SettingsMain.FlyCam.KeySubtract).c_str(), SettingsMain.Main.MainFile);
@@ -2471,7 +2471,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["FadeTime"] = SettingsMain.LightMerge.FadeTime;
 				Settings["BrightnessExponent"] = SettingsMain.LightMerge.BrightnessExponent;
 				Settings["ColorTolerance"] = SettingsMain.LightMerge.ColorTolerance;
-				Settings["RadiusTolerance"] = SettingsMain.LightMerge.RadiusTolerance;
+				Settings["RadiusRatio"] = SettingsMain.LightMerge.RadiusRatio;
 			}
 			else if (!strcmp(Section, "Dodge")) {
 				Settings["DoubleTapTime"] = SettingsMain.Dodge.DoubleTapTime;
@@ -3271,7 +3271,7 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 			else if (!strcmp(Section, "Menu")) {
 				SettingsMain.Menu.StepValue = Value;
 			}
-			// LightMerge sanitizes its parameters every frame (Leave >= Join, FadeTime <= 0 snaps).
+			// LightMerge sanitizes its parameters every frame (Leave >= Join, FadeTime <= 0 snaps, RadiusRatio < 1 acts as 1).
 			else if (!strcmp(Section, "LightMerge")) {
 				if (!strcmp(Setting, "JoinDistance"))
 					SettingsMain.LightMerge.JoinDistance = Value;
@@ -3283,8 +3283,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.LightMerge.BrightnessExponent = Value;
 				else if (!strcmp(Setting, "ColorTolerance"))
 					SettingsMain.LightMerge.ColorTolerance = Value;
-				else if (!strcmp(Setting, "RadiusTolerance"))
-					SettingsMain.LightMerge.RadiusTolerance = Value;
+				else if (!strcmp(Setting, "RadiusRatio"))
+					SettingsMain.LightMerge.RadiusRatio = Value;
 			}
 			else if (!strcmp(Section, "Dodge")) {
 				if (!strcmp(Setting, "DoubleTapTime"))
