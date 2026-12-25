@@ -54,7 +54,7 @@ namespace {
 		int   Override;
 		bool  Leader;
 		bool  Hidden;
-		float Reach;
+		float Shift;
 	};
 
 	FrameCost      gFrame = {};
@@ -408,7 +408,7 @@ namespace {
 			NiPointLight* Light = gInputScene[i]->sourceLight;
 			bool Leader = O.Role == LightMergeMath::Role_Leader;
 			Override Saved = { gInputScene[i], Light, Light->Diff, Light->Spec.r, Light->m_worldTransform.pos, Leader };
-			MergeState State = { (int)gOverrides.size(), Leader, O.Hidden, Leader ? O.Radius - gInputs[i].Radius : 0.0f };
+			MergeState State = { (int)gOverrides.size(), Leader, O.Hidden, O.Shift };
 			gOverrides.push_back(Saved);
 			gStates[Light] = State;
 			Light->Diff.r *= O.ColorScale;
@@ -581,6 +581,11 @@ namespace LightMerge {
 
 	float ShadowReach(const NiPointLight* Light) {
 		auto It = gStates.find(Light);
-		return It == gStates.end() ? 0.0f : It->second.Reach;
+		return It == gStates.end() ? 0.0f : It->second.Shift;
+	}
+
+	float OwnRadius(const NiPointLight* Light) {
+		auto It = gStates.find(Light);
+		return It == gStates.end() ? Light->Spec.r : gOverrides[It->second.Override].Radius;
 	}
 }

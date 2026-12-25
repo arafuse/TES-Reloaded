@@ -43,7 +43,8 @@ namespace LightMergeMath {
 
 	/// What to do with one light this frame. ColorScale multiplies its diffuse color; a leader's Pos
 	/// and Radius replace its own; a Hidden follower is fully absorbed and may be removed from the
-	/// engine's light assignment.
+	/// engine's light assignment. Shift is how much of a leader's Radius comes from the members
+	/// standing apart (0 for any other light).
 	struct LightOutput {
 		const void* Key;
 		Role        Role;
@@ -51,6 +52,7 @@ namespace LightMergeMath {
 		float       ColorScale;
 		float       Pos[3];
 		float       Radius;
+		float       Shift;
 		bool        Hidden;
 		const void* LeaderKey;
 	};
@@ -67,9 +69,16 @@ namespace LightMergeMath {
 		return std::fabs(A.Radius - B.Radius) <= P.RadiusTolerance;
 	}
 
-	/// The leader's brightness factor: (1 + sum of follower weights)^Exponent.
-	inline float LeaderScale(float FollowerWeightSum, float Exponent) {
-		return std::pow(1.0f + FollowerWeightSum, Exponent);
+	/// A light's share of a group reaching GroupRadius: the ratio of the ground areas they cover, so
+	/// a small torch adds little to a lantern. Above 1 for a large light still fading in.
+	inline float Contribution(float Radius, float GroupRadius) {
+		float Ratio = Radius / GroupRadius;
+		return Ratio * Ratio;
+	}
+
+	/// The leader's brightness factor: (sum of the members' contributions)^Exponent.
+	inline float LeaderScale(float ContributionSum, float Exponent) {
+		return std::pow(ContributionSum, Exponent);
 	}
 
 	/// True when merge state must start over: the first frame, a different worldspace or interior
@@ -279,8 +288,13 @@ namespace LightMergeMath {
 				if (Group.size() < 2) continue;
 				std::sort(Group.begin(), Group.end());
 				float Center[3] = { 0.0f, 0.0f, 0.0f };
-				for (int g : Group)
-					for (int k = 0; k < 3; k++) Center[k] += Lights[g].Pos[k] / (float)Group.size();
+				float ShareSum = 0.0f;
+				for (int g : Group) {
+					float Share = Contribution(Lights[g].Radius, Lights[i].Radius);
+					for (int k = 0; k < 3; k++) Center[k] += Share * Lights[g].Pos[k];
+					ShareSum += Share;
+				}
+				for (int k = 0; k < 3; k++) Center[k] /= ShareSum;
 				int Leader = Group[0];
 				float LeaderDist = Distance(Lights[Leader].Pos, Center);
 				for (int g : Group) {
@@ -324,23 +338,32 @@ namespace LightMergeMath {
 				O.ColorScale = 1.0f;
 				for (int k = 0; k < 3; k++) O.Pos[k] = Lights[i].Pos[k];
 				O.Radius = Lights[i].Radius;
+				O.Shift = 0.0f;
 				O.Hidden = false;
 				O.LeaderKey = nullptr;
 			}
 			for (Cluster& C : Clusters) {
 				const LightInput& Leader = Lights[Find(C.Leader)];
-				float Sum[3] = { Leader.Pos[0], Leader.Pos[1], Leader.Pos[2] };
-				float WeightSum = 0.0f;
+				float GroupRadius = Leader.Radius;
+				for (const Member& M : C.Followers)
+					GroupRadius = std::fmax(GroupRadius, Leader.Radius + M.Weight * (Lights[Find(M.Key)].Radius - Leader.Radius));
+				float ShareSum = Contribution(Leader.Radius, GroupRadius);
+				float Sum[3];
+				for (int k = 0; k < 3; k++) Sum[k] = ShareSum * Leader.Pos[k];
 				for (const Member& M : C.Followers) {
 					const LightInput& L = Lights[Find(M.Key)];
-					for (int k = 0; k < 3; k++) Sum[k] += M.Weight * L.Pos[k];
-					WeightSum += M.Weight;
+					float Share = M.Weight * Contribution(L.Radius, GroupRadius);
+					for (int k = 0; k < 3; k++) Sum[k] += Share * L.Pos[k];
+					ShareSum += Share;
 				}
-				for (int k = 0; k < 3; k++) C.Centroid[k] = Sum[k] / (1.0f + WeightSum);
-				float Reach = Distance(Leader.Pos, C.Centroid);
+				for (int k = 0; k < 3; k++) C.Centroid[k] = Sum[k] / ShareSum;
+				float Shift = Distance(Leader.Pos, C.Centroid);
+				float Reach = Leader.Radius + Shift;
 				for (const Member& M : C.Followers) {
 					int i = Find(M.Key);
-					Reach = std::fmax(Reach, M.Weight * Distance(Lights[i].Pos, C.Centroid));
+					float Dist = Distance(Lights[i].Pos, C.Centroid);
+					Shift = std::fmax(Shift, M.Weight * Dist);
+					Reach = std::fmax(Reach, Leader.Radius + M.Weight * (Lights[i].Radius + Dist - Leader.Radius));
 					LightOutput& O = Outputs_[i];
 					O.Role = Role_Follower;
 					O.Weight = M.Weight;
@@ -350,9 +373,10 @@ namespace LightMergeMath {
 				}
 				LightOutput& O = Outputs_[Find(C.Leader)];
 				O.Role = Role_Leader;
-				O.ColorScale = LeaderScale(WeightSum, P.BrightnessExponent);
+				O.ColorScale = LeaderScale(ShareSum, P.BrightnessExponent);
 				for (int k = 0; k < 3; k++) O.Pos[k] = C.Centroid[k];
-				O.Radius = Leader.Radius + Reach;
+				O.Radius = Reach;
+				O.Shift = Shift;
 				O.LeaderKey = C.Leader;
 			}
 		}

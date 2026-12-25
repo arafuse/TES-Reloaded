@@ -1974,7 +1974,7 @@ bool ShadowManager::PointShadowsNeeded() {
 bool ShadowManager::IsPointLightCandidate(NiPointLight* Light, SettingsShadowStruct::PointStruct* Settings, bool TorchOnBeltEnabled) {
 	if (!Light->CastShadows) return false;
 	if (IsLightFromMagic(Light)) return false;
-	float Radius = Light->Spec.r - LightMerge::ShadowReach(Light); // NiPointLight stores light radius in Spec.rgb
+	float Radius = LightMerge::OwnRadius(Light);
 	if (Radius < Settings->LightRadiusMin || Radius > Settings->LightRadiusMax) return false;
 	// With EquipmentMode's torch on the belt, the stowed torch would cast from
 	// inside the player's body.

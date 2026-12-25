@@ -4,7 +4,8 @@
 // Groups of NPCs carrying the same light (guards with torches) stack overlapping lights: each one
 // costs the engine a pass on every object it touches and, while it moves, a whole-scene walk
 // (0x7C5F60) to rebuild its geometry list, and their sum lights surfaces unnaturally bright. This
-// module merges each cluster of matching carried lights into one leader light at sqrt(N) brightness.
+// module merges each cluster of matching carried lights into one leader light: sqrt(N) brightness for
+// equal lights, and the largest member's reach when their radii differ.
 
 /// Installs the engine light-pass instrument (always) and the merge hooks. Called from Main.cpp when
 /// [LightMerge] Enabled or [Develop] LightMergeDebug is set.
@@ -28,6 +29,10 @@ namespace LightMerge {
 	/// (the light itself sits at the cluster's centre until RestoreFrame).
 	bool TruePosition(const NiPointLight* Light, NiPoint3* Out);
 
-	/// How much further a cluster leader reaches than its own radius this frame; 0 for any other light.
+	/// How far a cluster leader's shadow must reach past its own range this frame because the members
+	/// stand apart; 0 for any other light.
 	float ShadowReach(const NiPointLight* Light);
+
+	/// The light's own radius, without the reach a cluster leader is given this frame.
+	float OwnRadius(const NiPointLight* Light);
 }
