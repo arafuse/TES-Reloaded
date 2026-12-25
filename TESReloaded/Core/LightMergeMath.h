@@ -413,4 +413,32 @@ namespace LightMergeMath {
 		}
 	};
 
+	/// How the radius and color rules shaped one frame's clusters, for the debug log.
+	struct MergeCounts {
+		int Mixed;         // followers whose radius differs from their leader's by more than a unit
+		int ColorSplit;    // solo lights kept out of a neighbour's cluster by color alone
+	};
+
+	/// Counts over the inputs of a Clusterer::Update and its Outputs.
+	inline MergeCounts CountMerges(const LightInput* Lights, int Count, const std::vector<LightOutput>& Outputs, const Params& P) {
+		MergeCounts N = { 0, 0 };
+		for (int i = 0; i < Count; i++) {
+			const LightInput& L = Lights[i];
+			if (Outputs[i].Role == Role_Follower) {
+				for (int j = 0; j < Count; j++)
+					if (Lights[j].Key == Outputs[i].LeaderKey && std::fabs(Lights[j].Radius - L.Radius) > 1.0f) N.Mixed++;
+			}
+			if (Outputs[i].Role != Role_Solo || !L.Eligible) continue;
+			for (int j = 0; j < Count; j++) {
+				const LightInput& Other = Lights[j];
+				if (j == i || !Other.Eligible || SameColor(L, Other, P)) continue;
+				if (Distance(L.Pos, Other.Pos) > P.JoinDistance) continue;
+				if (!RadiiFit(std::fmin(L.Radius, Other.Radius), std::fmax(L.Radius, Other.Radius), P.RadiusRatio)) continue;
+				N.ColorSplit++;
+				break;
+			}
+		}
+		return N;
+	}
+
 }

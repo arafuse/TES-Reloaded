@@ -89,6 +89,7 @@ namespace {
 	thread_local LightLevelProbe tProbe;
 	unsigned gLevelFixes = 0;
 	unsigned       gClusters = 0, gMembers = 0, gHidden = 0;
+	LightMergeMath::MergeCounts gCounts = {};
 
 	LightMergeMath::Clusterer                           gClusterer;
 	std::vector<LightMergeMath::LightInput>             gInputs;
@@ -475,11 +476,20 @@ namespace {
 		gAutoSampling = SampleProfiler::IsRunning();
 	}
 
+	/// Counts this frame's mixed-radius and colour-split lights and logs them when either changes,
+	/// so play outside the debug window records them too.
+	void UpdateMergeCounts(const LightMergeMath::Params& P) {
+		LightMergeMath::MergeCounts N = LightMergeMath::CountMerges(gInputs.data(), (int)gInputs.size(), gClusterer.Outputs(), P);
+		if (N.Mixed != gCounts.Mixed || N.ColorSplit != gCounts.ColorSplit)
+			Logger::Log("[LightMerge] mixed %d, colour-split %d", N.Mixed, N.ColorSplit);
+		gCounts = N;
+	}
+
 	void LogDebugRow() {
 		const FrameCost& F = gFrame;
-		Logger::Log("[LightMerge] frame %3u  %7.2f ms | walks %3u %6.3f ms | process %u %6.3f ms | light culls %3u %6.3f ms | lights %u dyn %u vis %u geom %u | merged %u in %u, hidden %u | reach tests %u, refused %u | npc light fixes %u",
+		Logger::Log("[LightMerge] frame %3u  %7.2f ms | walks %3u %6.3f ms | process %u %6.3f ms | light culls %3u %6.3f ms | lights %u dyn %u vis %u geom %u | merged %u in %u, hidden %u, mixed %d, colour-split %d | reach tests %u, refused %u | npc light fixes %u",
 			gDebugFrameIndex, gFrameMs, F.Walks, F.WalkMs, F.ProcessCalls, F.ProcessMs, F.Culls, F.CullMs,
-			F.Stats.Lights, F.Stats.Dynamic, F.Stats.Visible, F.Stats.GeomPairs, gMembers, gClusters, gHidden, gAffectTests, gAffectRejects, gLevelFixes);
+			F.Stats.Lights, F.Stats.Dynamic, F.Stats.Visible, F.Stats.GeomPairs, gMembers, gClusters, gHidden, gCounts.Mixed, gCounts.ColorSplit, gAffectTests, gAffectRejects, gLevelFixes);
 	}
 }
 
@@ -539,7 +549,9 @@ namespace LightMerge {
 		CollectInputs(Node);
 		bool Snap = Discontinuity || LightMergeMath::IsSnapWindow(NowMs - gBreakMs, kSnapWindowMs);
 		float Delta = Snap ? 0.0f : (float)(gFrameMs / 1000.0);
-		gClusterer.Update(gInputs.data(), (int)gInputs.size(), CurrentParams(), Delta, Snap);
+		LightMergeMath::Params P = CurrentParams();
+		gClusterer.Update(gInputs.data(), (int)gInputs.size(), P, Delta, Snap);
+		if (TheSettingManager->SettingsMain.Develop.LightMergeDebug) UpdateMergeCounts(P);
 		ApplyMerge();
 	}
 

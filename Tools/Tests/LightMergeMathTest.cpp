@@ -439,6 +439,22 @@ static void LanternWalksOff() {
 	CHECK(Out(C, 2).Role == Role_Solo);
 }
 
+static void CountsMixedAndColorSplit() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 600), Sized(&KeyC, 1000, 300), Sized(&KeyD, 1100, 300) };
+	L[3].Color[0] = 0.9f;
+	C.Update(L, 4, PMixed, 0.0f, true);
+	MergeCounts N = CountMerges(L, 4, C.Outputs(), PMixed);
+	CHECK(N.Mixed == 1);
+	CHECK(N.ColorSplit == 2);
+	L[0].Radius = 600.0f;
+	L[3].Radius = 700.0f;
+	C.Update(L, 4, PMixed, 0.0f, true);
+	N = CountMerges(L, 4, C.Outputs(), PMixed);
+	CHECK(N.Mixed == 0);
+	CHECK(N.ColorSplit == 0);
+}
+
 int main() {
 	TwoMatchingSnap();
 	ThreeMatchingLeaderNearestCentroid();
@@ -469,6 +485,7 @@ int main() {
 	ReturningMemberMustFit();
 	LoweredRatioFadesOut();
 	LanternWalksOff();
+	CountsMixedAndColorSplit();
 	if (Failures) { std::printf("LightMergeMath: %d check(s) failed\n", Failures); return 1; }
 	std::printf("LightMergeMath: all tests passed\n");
 	return 0;
