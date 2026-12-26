@@ -37,7 +37,7 @@ and the tracked template INI both 1). Pure math lives in `OcclusionCullMath.h`
 **Rules that hold it together:**
 - **Pass placement:**
   - `BeginOcclusionCull` and `EndOcclusionCull` bracket only the main far pass's `RenderObject`. The AppCulled flags must never be held during the shadow maps, the reflection pass, the shell or first person; `RenderShadowMaps` logs an ERROR if they are.
-  - `IssueOcclusionQueries` runs after the far pass's `ResolveDepthBuffer` and before the shell's depth clear. After the clear, every query reads `ShellClearDepth` and passes. See [[near-shell-frame-order]].
+  - `IssueOcclusionQueries` runs after the far pass's `ResolveDepthBuffer` and before the shell's depth clear. After the clear, every query reads `ShellDepth.ClearDepth` and passes. See [[near-shell-frame-order]].
 - **Depth row:** the query depth is computed from the far pass's [M=15, F=400000] frustum with `FarPassDepth`, not from the NiCamera matrix (it matches the device's: `_33 1.000038`, `_43 -15.0006`; debug 1 logs both once).
 - **Keys, not pointers:** results are keyed by the (ref, root node) pair and applied only to references found again in this frame's cell walk. A stale pointer is never dereferenced, so a cell that unloads between frames can't crash it.
 - **Query results:** read them with `GetData(..., 0)` only, and treat S_FALSE as visible. Never read them back through LockRect; see [[d3d9-gpu-readback-stall]].
