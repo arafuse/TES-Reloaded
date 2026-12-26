@@ -3524,6 +3524,57 @@ bool ShaderManager::IsUnderwaterEffectActive(float CameraZ) {
 
 }
 
+// The file extension for a D3DXIMAGE_FILEFORMAT, or NULL when Type is not one.
+static const char* GetScreenshotExtension(UInt8 Type) {
+
+	switch (Type) {
+		case D3DXIFF_BMP: return ".bmp";
+		case D3DXIFF_JPG: return ".jpg";
+		case D3DXIFF_TGA: return ".tga";
+		case D3DXIFF_PNG: return ".png";
+		case D3DXIFF_DDS: return ".dds";
+		case D3DXIFF_PPM: return ".ppm";
+		case D3DXIFF_DIB: return ".dib";
+		case D3DXIFF_HDR: return ".hdr";
+		case D3DXIFF_PFM: return ".pfm";
+		default: return NULL;
+	}
+
+}
+
+// Saves Surface to a timestamped file in ScreenshotPath, as the ScreenshotType format, and tells the player whether it worked.
+static void SaveScreenshot(IDirect3DSurface9* Surface) {
+
+	const SettingsMainStruct::MainStruct& Settings = TheSettingManager->SettingsMain.Main;
+	const char* Extension = GetScreenshotExtension(Settings.ScreenshotType);
+
+	if (!Extension) {
+		Logger::Log("[Screenshot] ScreenshotType %u is not a known format (0-8)", Settings.ScreenshotType);
+		MenuManager->ShowMessage("Screenshot failed! Unknown ScreenshotType.");
+		return;
+	}
+
+	char Filename[MAX_PATH];
+	char Name[80];
+	time_t CurrentTime = time(NULL);
+
+	strcpy(Filename, Settings.ScreenshotPath);
+	strcat(Filename, ScreenshotFilenamePrefix);
+	strftime(Name, 80, "%Y%m%d %H.%M.%S", localtime(&CurrentTime));
+	strcat(Filename, Name);
+	strcat(Filename, Extension);
+	if (GetFileAttributesA(Settings.ScreenshotPath) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(Settings.ScreenshotPath, NULL);
+
+	HRESULT Result = D3DXSaveSurfaceToFileA(Filename, (D3DXIMAGE_FILEFORMAT)Settings.ScreenshotType, Surface, NULL, NULL);
+	if (FAILED(Result)) {
+		Logger::Log("[Screenshot] Saving %s (ScreenshotType %u) failed: %08X", Filename, Settings.ScreenshotType, (UInt32)Result);
+		MenuManager->ShowMessage("Screenshot failed! See OblivionReloaded.log.");
+		return;
+	}
+	MenuManager->ShowMessage("Screenshot taken!");
+
+}
+
 void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	EffectChainFrame++;
 	bool AOAppliedMidScene = AOMidSceneApplied;
@@ -3654,23 +3705,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	// After the chain, so no effect repaints the pixels it marks, and before the screenshot.
 	if (TheSettingManager->SettingsMain.Develop.NearShellDebug >= 3) RenderShellSeamDebug(RenderTarget);
 
-	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) {
-		char Filename[MAX_PATH];
-		char Name[80];
-		time_t CurrentTime = time(NULL);
-
-		strcpy(Filename, TheSettingManager->SettingsMain.Main.ScreenshotPath);
-		strcat(Filename, ScreenshotFilenamePrefix);
-		strftime(Name, 80, "%Y%m%d %H.%M.%S", localtime(&CurrentTime));
-		strcat(Filename, Name);
-		if (TheSettingManager->SettingsMain.Main.ScreenshotType == 0)
-			strcat(Filename, ".bmp");
-		else
-			strcat(Filename, ".jpg");
-		if (GetFileAttributesA(TheSettingManager->SettingsMain.Main.ScreenshotPath) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(TheSettingManager->SettingsMain.Main.ScreenshotPath, NULL);
-		D3DXSaveSurfaceToFileA(Filename, (D3DXIMAGE_FILEFORMAT)TheSettingManager->SettingsMain.Main.ScreenshotType, RenderTarget, NULL, NULL);
-		MenuManager->ShowMessage("Screenshot taken!");
-	}
+	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) SaveScreenshot(RenderTarget);
 }
 
 void ShaderManager::RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTargetParam) {
