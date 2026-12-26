@@ -451,6 +451,9 @@ void RenderManager::ResolveDepthInto(IDirect3DTexture9* Target) {
 
 		if (pCurrTX) pCurrTX->Release();
 		if (pCurrVX) pCurrVX->Release();
+		if (pCurrVS) pCurrVS->Release();
+		if (pCurrPS) pCurrPS->Release();
+		if (pCurrDecl) pCurrDecl->Release();
 	}
 	else {
 		if (!DepthSurface) {
