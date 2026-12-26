@@ -101,6 +101,15 @@ float readDepth(in float2 coord : TEXCOORD0)
 	return Zmul / ((posZ * Zdiff) - farZ);
 }
 
+// View depth of a normal-reconstruction neighbour. A texel nothing drew (sky, or no near shell geometry)
+// reads as very far: over the shell it decodes to just past the boundary, and that false surface would
+// win the shorter-derivative test on the shell's outermost pixels.
+float readNeighbourDepth(in float2 coord)
+{
+	float posZ = tex2D(TESR_DepthBufferPreWater, coord).x;
+	return posZ >= TESR_ShadowApplyData.x ? 1000000.0f : Zmul / ((posZ * Zdiff) - farZ);
+}
+
 // POM shadow side channel: x = geometric view depth, y = view depth of the parallax relief, written
 // by the PAR first-pass shaders. Used only where x still matches this pixel's depth, i.e. where that
 // PAR draw is still the visible surface; anything drawn over it later fails the match. y < 0 is an
@@ -173,10 +182,10 @@ float3 GetNormal(float2 UVCoord)
 	float3 ray = toWorld(UVCoord);
 	float3 pos = ray * readDepth(UVCoord);
 
-	float3 left = pos - (ray - rayStepX) * readDepth(UVCoord - texelX);
-	float3 right = (ray + rayStepX) * readDepth(UVCoord + texelX) - pos;
-	float3 up = pos - (ray - rayStepY) * readDepth(UVCoord - texelY);
-	float3 down = (ray + rayStepY) * readDepth(UVCoord + texelY) - pos;
+	float3 left = pos - (ray - rayStepX) * readNeighbourDepth(UVCoord - texelX);
+	float3 right = (ray + rayStepX) * readNeighbourDepth(UVCoord + texelX) - pos;
+	float3 up = pos - (ray - rayStepY) * readNeighbourDepth(UVCoord - texelY);
+	float3 down = (ray + rayStepY) * readNeighbourDepth(UVCoord + texelY) - pos;
 	// Shorter derivative wins: at a silhouette the far side spans a depth jump.
 	float3 dx = dot(left, left) < dot(right, right) ? left : right;
 	float3 dy = dot(up, up) < dot(down, down) ? up : down;
