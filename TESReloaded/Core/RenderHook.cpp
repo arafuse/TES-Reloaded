@@ -890,6 +890,9 @@ static UInt32	ShellWaterDepthSamplers	= 0;
 // of the shell, latched at the shell's first NEAR-water draw. Read and written only at PassNear.
 static bool		ShellNearWaterPrepDone = false;
 
+// The shell's sun and point shadow apply has run this frame. Armed with ShellNearWaterPrepDone.
+static bool		ShellShadowsApplied = false;
+
 static int	GrassOrderSeq = 0;
 static int	GrassOrderGrassTraces = 0;
 static int	GrassOrderWaterTraces = 0;
@@ -1114,6 +1117,18 @@ static void LogShellPassDraw(const char* Tag, int Index, NiGeometry* Geometry, N
 		RenderState->GetRenderState(D3DRS_ZENABLE),
 		RenderState->GetRenderState(D3DRS_ZWRITEENABLE),
 		RenderState->GetRenderState(D3DRS_ZFUNC));
+
+}
+
+// Shadows the shell once per frame, at whichever comes first: its first near-water draw (so the water
+// refracts the shadowed shell), its first sorted blended list, or its end. Mist and particles write no
+// depth, so an apply after them would darken them by the shadows on whatever lies behind.
+static void ApplyShellShadows(const char* When) {
+
+	if (ShellShadowsApplied) return;
+	ShellShadowsApplied = true;
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug) Logger::Log("[ShellDraw] ---- shell shadow apply (%s, after %d draws) ----", When, ShellDrawLogCount);
+	TheShaderManager->RenderShadowsMidScene(true);
 
 }
 
@@ -1352,6 +1367,7 @@ void AccumulatorHook::TrackRenderSortedList() {
 
 	WaterReflectionPlane::EndQuery();
 	TheShaderManager->RenderBeforeSortedAlpha();
+	if (RenderManager::CurrentPass == RenderManager::PassNear) ApplyShellShadows("first sorted list");
 	(this->*RenderSortedList)();
 
 }
@@ -1520,9 +1536,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear && !ShellNearWaterPrepDone && PixelShader->isNearWater) {
 			ShellNearWaterPrepDone = true;
-			if (TheSettingManager->SettingsMain.Develop.NearShellDebug) Logger::Log("[ShellDraw] ---- shell shadow apply (first near water, after %d draws) ----", ShellDrawLogCount);
-			// Before the capture, so the shell water refracts the shadowed shell.
-			TheShaderManager->RenderShadowsMidScene(true);
+			ApplyShellShadows("first near water");
 			PrepareShellNearWater();
 		}
 
@@ -1708,7 +1722,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 			// NearShellDebug 2 skips the shell, leaving a hole that shows what it holds.
 			if (Debug != 2) {
 				// Armed here, not at far-pass entry, so it only arms for a shell that runs.
-				ShellNearWaterPrepDone = false;
+				ShellNearWaterPrepDone = ShellShadowsApplied = false;
 				RenderManager::ApplyPass(RenderManager::PassNear);
 				// Clear to the shell's depth just past M: it ends the shell there, and z == w sky
 				// shaders fail LESSEQUAL instead of painting over the far pass.
@@ -1720,13 +1734,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 					RenderObject(Camera, Object, CullingProcess, VisibleArray);
 					WaterReflectionPlane::EndQuery();
 				}
-				// The apply below samples the side channel, so it must not stay bound as RT1.
 				TheShaderManager->BindPOMDepth(false);
-				// No near water in the shell: its shadows are still owed.
-				if (!ShellNearWaterPrepDone) {
-					if (Debug) Logger::Log("[ShellDraw] ---- shell shadow apply (after the shell, %d draws) ----", ShellDrawLogCount);
-					TheShaderManager->RenderShadowsMidScene(true);
-				}
+				ApplyShellShadows("end of the shell");
 				FrameProfiler::GpuEnd(FrameProfiler::Gpu_Shell);
 				RestoreShellWaterDepthSamplers();
 				// Flatten only after the last shell draw, since shell water reads the untouched

@@ -3929,6 +3929,8 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing && ShadowsPointEffect
 		&& TheShadowManager && TheShadowManager->PointSlotsShaded > 0;
 	if (!DoSun && !DoPoint) return;
+	// Both effects sample the side channel, which the last opaque draw can leave bound as render target 1.
+	BindPOMDepth(false);
 
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	IDirect3DSurface9* SceneRT = NULL;
