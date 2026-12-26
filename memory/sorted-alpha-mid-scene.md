@@ -28,7 +28,7 @@ fallback in `TrackRenderObject` still covers frames where the hook never fires.
 - It resolves depth itself and sets `DepthBufferFilled`. It unbinds the POM side channel (RT1), since
   the last opaque draw may leave it bound. Combine reads a scene copy in `EffectSurface` (free scratch
   until the chain).
-- It runs BEFORE tone mapping, even with `RenderEffectsBeforeHdr = 0`. LumThreshold therefore sees
+- It runs BEFORE tone mapping, even with `RenderEffectsBeforeTonemap = 0`. LumThreshold therefore sees
   raw scene luminance, which is darker than the tonemapped image in dark interiors.
 - With the near shell, it sees only the far pass's depth. Shell pixels got no AO before this either
   (the chain's depth is flattened at M). First-person geometry draws later and no longer receives AO.
