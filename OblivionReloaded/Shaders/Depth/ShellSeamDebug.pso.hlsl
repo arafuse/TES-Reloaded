@@ -3,7 +3,7 @@
 // Paints every pixel by which pass drew depth there, over the finished effect chain:
 //   dark green   shell geometry
 //   bright green shell geometry within Band units of M
-//   yellow       shell geometry inside the depth flatten's margin (above ShellCoveredMax), so the
+//   yellow       shell geometry inside the depth flatten's margin (above ShellDepth.CoveredMax), so the
 //                flatten leaves it at the far pass's depth
 //   bright blue  far-pass geometry within Band units of M (the shell drew nothing here)
 //   dark blue    far-pass geometry (the shell drew nothing here)
@@ -19,8 +19,8 @@
 // No TESR_ names on purpose: bound by hand from ShaderManager::RenderShellSeamDebug.
 
 float4 SeamData : register(c0);			// x = n, y = M, z = F, w = Band (world units)
-float4 SeamDepth : register(c1);		// x = ShellClearDepth, y = ShellCoveredMax, z = the shell's far plane, w = contour period (0 = pass view)
-sampler2D ShellDepthMap : register(s0);	// post-shell depth resolve, encoded (n, SeamDepth.z)
+float4 SeamDepth : register(c1);		// x = ShellDepth.ClearDepth, y = ShellDepth.CoveredMax, z = ShellDepth.DecodeFar, w = contour period (0 = pass view)
+sampler2D ShellDepthMap : register(s0);	// post-shell depth resolve, decoded as (n, SeamDepth.z)
 sampler2D FarDepthMap : register(s1);	// far-pass depth resolve, encoded (M, F)
 
 struct VSOUT {

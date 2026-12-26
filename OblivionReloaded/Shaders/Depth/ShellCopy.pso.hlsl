@@ -3,11 +3,11 @@
 // already-shaded water.
 //
 // ShellDepthMap is the shell's coverage mask, the same one ShellFlatten.pso uses: the shell starts
-// from a clear to ShellClearDepth, so anything strictly below the threshold is a pixel it wrote at.
+// from a clear to ShellDepth.ClearDepth, so anything strictly below the threshold is a pixel it wrote at.
 // Shares ShellFlatten.vso; that shader pins depth 0 for the flatten's benefit, inert with Z off here.
 // Bound by hand from ShaderManager::CaptureShellRenderedBuffer, hence no TESR_ names.
 
-float4 ShellCopyData : register(c0);		// x = coverage threshold (RenderManager::ShellCoveredMax)
+float4 ShellCopyData : register(c0);		// x = coverage threshold (RenderManager::ShellDepth.CoveredMax)
 sampler2D ShellDepthMap : register(s0);		// shell coverage mask (INTZ resolve)
 sampler2D ShellColorMap : register(s1);		// the live scene target, resolved into a plain texture
 

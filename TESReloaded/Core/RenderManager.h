@@ -1,5 +1,6 @@
 #pragma once
 #include "BarkPassTable.h"
+#include "NearShellMath.h"
 
 #if defined(OBLIVION)
 static NiNode** RenderWindowNode = (NiNode**)0x00B42CF4;
@@ -70,7 +71,7 @@ public:
 	void				SetupSceneCamera();
 	/// SetupSceneCamera for an image-space pass that reads the near shell's own depth resolve
 	/// mid-shell. projMatrix and its inverses keep the (M, F) row the shadow maps were baked against;
-	/// only DepthProjMatrix switches to the shell's (n, ShellFar) encoding.
+	/// only DepthProjMatrix switches to the shell's encoding (ShellDepth.Decode).
 	void				SetupShellDepthCamera();
 	void				SetSceneGraph();
 	void				GetScreenSpaceBoundSize(NiPoint2* BoundSize, NiBound* Bound, NiCamera* Camera, float ZeroTolerance = 1e-5f);
@@ -92,30 +93,17 @@ public:
 
 	static void			UpdateNearShell();
 	static void			ApplyPass(ScenePass Pass);
-	static void			StampPassProjection(D3DMATRIX* Proj);
+	/// DepthTested: whether this draw tests depth. Only such draws are stopped at M by the shell's clear.
+	static void			StampPassProjection(D3DMATRIX* Proj, bool DepthTested);
 
-	// The shell's depth clear value: 1 - 2^-24, the largest float32 strictly below 1.0, and exactly
-	// D24 0xFFFFFE. Sky, cloud and sun shaders pin z == w and land at depth exactly 1.0 (0xFFFFFF);
-	// clearing one ULP below 1.0 fails their LESSEQUAL test and keeps them out of the shell without
-	// any name matching. The shell's far plane (ShellFar) reaches past M, so no shell geometry up to
-	// M is lost to it.
-	static constexpr float	ShellClearDepth = 0.99999994f;
-	// Coverage threshold for the depth flatten (ShaderManager::FlattenShellDepth). A resolved
-	// post-shell depth sample strictly below this means the shell wrote depth at that pixel; a pixel
-	// the shell never touched reads back at ShellClearDepth. Backed off ~16 D24 units so the compare
-	// cannot be upset by rounding in the resolve. The shell geometry that falls inside that band
-	// sits within ~0.0002 units of M, i.e. exactly where flattening to M is already a no-op.
-	static constexpr float	ShellCoveredMax = 0.99999894f;
-	// The shell's depth at M, in D24 steps below 1.0 (see ShellFar).
-	static constexpr float	ShellOverlapUlps = 128.0f;
+	/// The shell's depth encoding this frame. ClearDepth is the shell's depth just past M: it stops the
+	/// shell there in place of a far plane, and keeps out sky, cloud and sun shaders, which pin z == w
+	/// and so land at 1.0. A pixel the shell never touched reads back at exactly this value.
+	static NearShellMath::ShellDepth	ShellDepth;
 
 	static ScenePass	CurrentPass;
 	static bool			ShellActive;
 	static float		ShellBoundary;	// M
-	// The shell's far plane, just past M. Near M the shell's (n, M) depth has ~0.00015-unit steps and
-	// per-pixel rounding of several steps, so a shell ending at M left a 1-px crack of pixels neither
-	// pass drew (NearShellDebug = 3). Placed so the shell's depth at M is ShellOverlapUlps below 1.0.
-	static float		ShellFar;
 	static float		RealNear;		// n, latched at frame start
 	static float		RealFar;		// F, latched at frame start
 	// Shell-pass draws that could have written depth: every draw submitted at PassNear EXCEPT the

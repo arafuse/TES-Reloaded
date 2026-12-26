@@ -3920,7 +3920,7 @@ static bool OutputsShadowFactor(EffectRecord* Effect) {
 //
 // With the near shell, everything nearer than M draws after the far pass's apply, so it runs a second
 // time (Shell) over the shell alone: the effects read the shell's own depth resolve, where untouched
-// pixels sit at ShellClearDepth and pass the sky guard unchanged. The shell run never copies to
+// pixels sit at ShellDepth.ClearDepth and pass the sky guard unchanged. The shell run never copies to
 // TESR_RenderedBuffer, which still serves the far water: CaptureShellRenderedBuffer refreshes it
 // over the shell's coverage straight after.
 void ShaderManager::RenderShadowsMidScene(bool Shell) {
@@ -3978,7 +3978,7 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	// The shell needs the exact coverage cut: with a small near plane, the sky threshold (or any margin
 	// below the clear value) drops the shell's last ULPs before M, a visible unshadowed seam on surfaces
 	// crossing it. Untouched pixels read back the clear value exactly.
-	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellClearDepth : 0.9999f;
+	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellDepth.ClearDepth : 0.9999f;
 	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -4335,7 +4335,7 @@ bool ShaderManager::CreateShellCopy() {
 // continuous where a surface crosses M (the far pass has M + epsilon on its side of the line) and
 // every consumer quietly no-ops across the near band instead of answering from the wrong geometry.
 //
-// The coverage mask is free: the shell renders on a buffer cleared to ShellClearDepth, so a resolve
+// The coverage mask is free: the shell renders on a buffer cleared to ShellDepth.ClearDepth, so a resolve
 // taken now IS the mask - below the clear value means the shell wrote there. That is why no stencil
 // is involved. Stencil would have to be armed across the engine's own per-draw render state, which
 // is exactly how the original sky colour-write suppression failed, and the engine's stencil property
@@ -4425,7 +4425,7 @@ bool ShaderManager::CaptureShellRenderedBuffer() {
 	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	D3DXVECTOR4 CopyData(RenderManager::ShellCoveredMax, 0.0f, 0.0f, 0.0f);
+	D3DXVECTOR4 CopyData(RenderManager::ShellDepth.CoveredMax, 0.0f, 0.0f, 0.0f);
 	Device->SetPixelShaderConstantF(0, (const float*)&CopyData, 1);
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
@@ -4530,7 +4530,7 @@ void ShaderManager::FlattenShellDepthInto(IDirect3DTexture9* Target, IDirect3DSu
 	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	D3DXVECTOR4 FlattenData(RenderManager::ShellCoveredMax, 0.0f, 0.0f, 0.0f);
+	D3DXVECTOR4 FlattenData(RenderManager::ShellDepth.CoveredMax, 0.0f, 0.0f, 0.0f);
 	Device->SetPixelShaderConstantF(0, (const float*)&FlattenData, 1);
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
@@ -4600,8 +4600,8 @@ void ShaderManager::RenderShellSeamDebug(IDirect3DSurface9* RenderTarget) {
 	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
 	D3DXVECTOR4 SeamData[2] = {
-		D3DXVECTOR4(RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::RealFar, 2.0f),
-		D3DXVECTOR4(RenderManager::ShellClearDepth, RenderManager::ShellCoveredMax, RenderManager::ShellFar,
+		D3DXVECTOR4(RenderManager::ShellDepth.Near, RenderManager::ShellBoundary, RenderManager::RealFar, 2.0f),
+		D3DXVECTOR4(RenderManager::ShellDepth.ClearDepth, RenderManager::ShellDepth.CoveredMax, RenderManager::ShellDepth.DecodeFar,
 			TheSettingManager->SettingsMain.Develop.NearShellDebug == 4 ? 8.0f : 0.0f),
 	};
 	Device->SetPixelShaderConstantF(0, (const float*)SeamData, 2);

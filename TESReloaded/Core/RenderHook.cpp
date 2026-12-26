@@ -1082,8 +1082,8 @@ static void LogActorDraw(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiD
 
 }
 
-// SKY* vertex shaders write no depth in the near shell: they pin z == w, which the shell's sub-1.0
-// depth clear rejects, or sit far beyond its far plane at M.
+// SKY* vertex shaders write no depth in the near shell: they pin z == w or sit far beyond M, and the
+// shell's depth clear rejects both.
 static bool IsSkyShader(NiD3DVertexShaderEx* VertexShader) {
 
 	return VertexShader && VertexShader->ShaderName && !memcmp(VertexShader->ShaderName, "SKY", 3);
@@ -1390,7 +1390,9 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 	// StampPassProjection is inert outside the two shell passes, where projMatrix
 	// belongs to whoever set it up.
-	RenderManager::StampPassProjection(Proj);
+	NiProperty* ZBuffer = PropertyState ? PropertyState->prop[NiProperty::kType_ZBuffer] : NULL;
+	bool DepthTested = !ZBuffer || (*(UInt16*)((UInt8*)ZBuffer + 0x18) & 1);
+	RenderManager::StampPassProjection(Proj, DepthTested);
 	if (RenderManager::CurrentPass == RenderManager::PassNear) {
 
 		// Only draws that can write depth hold the post-shell flatten gate open. An
@@ -1708,10 +1710,10 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 				// Armed here, not at far-pass entry, so it only arms for a shell that runs.
 				ShellNearWaterPrepDone = false;
 				RenderManager::ApplyPass(RenderManager::PassNear);
-				// Clear to one ULP below 1.0 so z == w sky shaders fail LESSEQUAL instead of
-				// painting over the far pass; the shell loses only ~0.00001 units of depth.
+				// Clear to the shell's depth just past M: it ends the shell there, and z == w sky
+				// shaders fail LESSEQUAL instead of painting over the far pass.
 				// The engine's Clear() cannot set the value, hence the device call.
-				TheRenderManager->device->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, RenderManager::ShellClearDepth, 0);
+				TheRenderManager->device->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, RenderManager::ShellDepth.ClearDepth, 0);
 				FrameProfiler::GpuBegin(FrameProfiler::Gpu_Shell);
 				{
 					FrameProfiler::Scope ShellScope(FrameProfiler::Buck_PassShell);
@@ -1736,7 +1738,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 
 			if (Debug) {
 				Logger::Log("[NearShell] n=%.4f M=%.3f shellFar=%.4f F=%.1f shellDraws=%d skipShell=%d",
-					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::ShellFar, RenderManager::RealFar,
+					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::ShellDepth.Far, RenderManager::RealFar,
 					RenderManager::ShellDraws, Debug == 2 ? 1 : 0);
 			}
 		}
