@@ -469,6 +469,50 @@ static void HeldStampHoldsThenSprings() {
 	CHECK(M.CurrentWeight(Layer_Tall, 4, 4) == 0.0f);
 }
 
+static void ClearanceFadesEachLayer() {
+	CHECK(ClearanceStrength(Layer_Tall, 0.0f) == 1.0f);
+	CHECK(ClearanceStrength(Layer_Tall, -50.0f) == 1.0f);
+	CHECK(ClearanceStrength(Layer_Ground, 40.0f) == 0.0f);
+	CHECK(ClearanceStrength(Layer_Tall, 40.0f) > 0.0f && ClearanceStrength(Layer_Tall, 40.0f) < 1.0f);
+	CHECK(ClearanceStrength(Layer_Tall, 100.0f) == 0.0f);
+	CHECK(ClearanceStrength(Layer_Shrub, 100.0f) > 0.0f && ClearanceStrength(Layer_Shrub, 100.0f) < 1.0f);
+	CHECK(ClearanceStrength(Layer_Shrub, 200.0f) == 0.0f);
+}
+
+static void ElevatedStampLeavesNoMark() {
+	Map M; Begin(M);
+	std::vector<Rect> Out;
+	for (int L = 0; L < Layer_Count; ++L) M.CollectDirty((LayerId)L, Out);
+	Out.clear();
+	M.Stamp({4, 4, RT, RG, RS, 0.0f, 300.0f});
+	WorldBounds B;
+	for (int L = 0; L < Layer_Count; ++L) {
+		CHECK(M.CurrentWeight((LayerId)L, 4, 4) == 0.0f);
+		CHECK(!M.LiveBounds((LayerId)L, B));
+		M.CollectDirty((LayerId)L, Out);
+	}
+	CHECK(Out.empty());
+}
+
+static void PartialClearanceScalesPressAndPush() {
+	Map Grounded; Begin(Grounded);
+	Map Raised; Begin(Raised);
+	Grounded.Stamp({4, 4, RT, RG, RS, 0.0f, 0.0f});
+	Raised.Stamp({4, 4, RT, RG, RS, 0.0f, 40.0f});
+	float Strength = ClearanceStrength(Layer_Tall, 40.0f);
+	CellValue A = Grounded.Decode(Layer_Tall, 44, 4), B = Raised.Decode(Layer_Tall, 44, 4);
+	CHECK_NEAR(B.Peak, A.Peak * Strength, 1e-3);
+	CHECK_NEAR(B.VecX, A.VecX * Strength, 1e-3);
+}
+
+static void JumpLetsGrassRecover() {
+	Map M; Begin(M);
+	M.Stamp({4, 4, RT, RG, RS});
+	M.BeginFrame(0, 0, 11.0, 3.5f, 0.0f);
+	M.Stamp({4, 4, RT, RG, RS, 0.0f, 300.0f});
+	CHECK_NEAR(M.CurrentWeight(Layer_Tall, 4, 4), SpringWeight(1.0f, 3.5f, 0.0f), 0.01);
+}
+
 int main() {
 	SpringValues();
 	ShrubUsesOwnRadiusAndTallProfile();
@@ -502,6 +546,10 @@ int main() {
 	LiveInSkipsGapsBetweenStamps();
 	SlowWalkerTrailIsSmooth();
 	HeldStampHoldsThenSprings();
+	ClearanceFadesEachLayer();
+	ElevatedStampLeavesNoMark();
+	PartialClearanceScalesPressAndPush();
+	JumpLetsGrassRecover();
 	if (Failures == 0) std::printf("GrassTrailMap: all tests passed\n");
 	else std::printf("GrassTrailMap: %d failure(s)\n", Failures);
 	return Failures;

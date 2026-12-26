@@ -18,7 +18,7 @@ matrix per geometry), so the symptom is one object vanishing, and which object d
 
 **How to apply:** any new work inside a draw's setup hook must save and restore these four matrices
 around `SetupSceneCamera` (or not call it). The other call sites (shadow-map setup,
-RenderEffectsPre/PostHdr) run between draws and are fine. For "one object vanishes", diff two
+RenderEffectsBefore/AfterTonemap) run between draws and are fine. For "one object vanishes", diff two
 `[GrassOrderDbg]` captures (`Develop.LogShaders` key) and look at what immediately precedes the object's
 draw, not just whether it is drawn.
 

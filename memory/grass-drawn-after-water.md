@@ -10,6 +10,7 @@ Oblivion's main `RenderObject(WorldSceneGraph)` pass order is:
 opaque scene → **LOD water** (`WATER012+`, distant planes 90k+ units away) → sky/sun/clouds →
 LOD terrain (`SLS1017/1030` blocks) → **grass** (single batched pass) →
 **near water** (`WATER000-011`, cell water in loaded cells).
+The back-to-front sorted (alpha-blended) lists come after near water ([[sorted-alpha-mid-scene]]).
 So the near water surface renders AFTER grass — "geometry → grass → (inject here) → near water" needs
 no engine reordering.
 

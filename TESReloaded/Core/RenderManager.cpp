@@ -10,6 +10,7 @@
 RenderManager::ScenePass	RenderManager::CurrentPass		= RenderManager::PassFull;
 bool						RenderManager::ShellActive		= false;
 float						RenderManager::ShellBoundary	= 0.0f;
+NearShellMath::ShellDepth	RenderManager::ShellDepth		= {};
 float						RenderManager::RealNear			= 0.0f;
 float						RenderManager::RealFar			= 0.0f;
 int							RenderManager::ShellDraws		= 0;
@@ -21,6 +22,11 @@ static void DepthRow(float Near, float Far, float* Row33, float* Row43) {
 	float InvFmN = 1.0f / (Far - Near);
 	*Row33 = Far * InvFmN;
 	*Row43 = -(Near * Far * InvFmN);
+}
+
+static void SetDepthRow(const NearShellMath::DepthRow& Row, D3DMATRIX* Proj) {
+	Proj->_33 = Row.Row33;
+	Proj->_43 = Row.Row43;
 }
 
 // Once per frame, before the scene render. Latches the frustum values we treat as the source of
@@ -44,6 +50,8 @@ void RenderManager::UpdateNearShell() {
 
 	ShellActive = RealNear > 0.0f && RealNear < ShellBoundary && ShellBoundary < RealFar;
 
+	if (ShellActive) ShellDepth = NearShellMath::ComputeShellDepth(RealNear, ShellBoundary);
+
 }
 
 // Switches the camera into a pass. Frustum only - the depth range is deliberately never touched;
@@ -63,7 +71,7 @@ void RenderManager::ApplyPass(ScenePass Pass) {
 	if (Pass == PassFar)
 		Near = ShellBoundary;
 	else if (Pass == PassNear)
-		Far = ShellBoundary;
+		Far = ShellDepth.Far;
 
 	Camera->Frustum.Near = Near;
 	Camera->Frustum.Far = Far;
@@ -76,32 +84,45 @@ void RenderManager::ApplyPass(ScenePass Pass) {
 	// Also write the depth row here: this restores (n, F) when the shell ends,
 	// as nothing rebuilds projMatrix before the first-person re-render and
 	// StampPassProjection is inert at PassFull.
-	DepthRow(Near, Far, &TheRenderManager->projMatrix._33, &TheRenderManager->projMatrix._43);
+	if (Pass == PassNear)
+		SetDepthRow(ShellDepth.Raster, &TheRenderManager->projMatrix);
+	else
+		DepthRow(Near, Far, &TheRenderManager->projMatrix._33, &TheRenderManager->projMatrix._43);
 
 }
 
-// Writes the pass's projection depth row. Called per draw as a belt-and-braces measure in case the
-// engine does not rebuild projMatrix from the frustum at pass start. INERT at PassFull: outside the
+// Writes the pass's projection depth row. Called per draw because the engine may rebuild projMatrix
+// from the frustum, which cannot express the shell's row (NearShellMath.h). INERT at PassFull: outside the
 // two passes the engine, ShadowManager and the off-screen water-reflection render own their own
 // cameras and matrices, and writing the main camera's depth row into them corrupts the result.
 // (ApplyPass writes the pass's row once at each pass boundary; that is where the real (n, F) row is
 // restored when the shell ends.)
 //
-// At PassNear this row is (n, M), but any raw shader that samples TESR_DepthBuffer during the shell
+// At PassNear this row is the shell's, but any raw shader that samples TESR_DepthBuffer during the shell
 // is reading the FAR pass's resolve, which is encoded (M, F). One matrix cannot serve both: the
-// shell MUST rasterise with (n, M) (an (M, F) row puts every shell vertex behind the near plane and
-// nothing draws at all - measured, via the NearShellDebug=3 probe, as near water vanishing
+// shell MUST rasterise from n (an (M, F) row puts every shell vertex behind the near plane and
+// nothing draws at all - measured, via a since-removed NearShellDebug probe, as near water vanishing
 // entirely), and TESR_ProjectionTransform is a live pointer to this same matrix. Depth-buffer
 // consumers therefore read TESR_DepthProjectionTransform (DepthProjMatrix) instead, which always
 // carries the buffer's own encoding. See SetupSceneCamera.
-void RenderManager::StampPassProjection(D3DMATRIX* Proj) {
+void RenderManager::StampPassProjection(D3DMATRIX* Proj, bool DepthTested) {
 
 	if (!ShellActive) return;
 
 	if (CurrentPass == PassFar)
 		DepthRow(ShellBoundary, RealFar, &Proj->_33, &Proj->_43);
 	else if (CurrentPass == PassNear)
-		DepthRow(RealNear, ShellBoundary, &Proj->_33, &Proj->_43);
+		SetDepthRow(DepthTested ? ShellDepth.Raster : ShellDepth.Clipped, Proj);
+
+}
+
+void RenderManager::SetupShellDepthCamera() {
+
+	ScenePass Pass = CurrentPass;
+	CurrentPass = PassFull;
+	SetupSceneCamera();
+	CurrentPass = Pass;
+	if (ShellActive) SetDepthRow(ShellDepth.Decode, &DepthProjMatrix);
 
 }
 
@@ -430,6 +451,9 @@ void RenderManager::ResolveDepthInto(IDirect3DTexture9* Target) {
 
 		if (pCurrTX) pCurrTX->Release();
 		if (pCurrVX) pCurrVX->Release();
+		if (pCurrVS) pCurrVS->Release();
+		if (pCurrPS) pCurrPS->Release();
+		if (pCurrDecl) pCurrDecl->Release();
 	}
 	else {
 		if (!DepthSurface) {

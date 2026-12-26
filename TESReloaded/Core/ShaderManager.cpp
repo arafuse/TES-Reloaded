@@ -14,6 +14,7 @@
 #include "Wind.h"
 #include "RainProbe.h"
 #include "WetActors.h"
+#include "BarkParallax.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
 #if defined(NEWVEGAS)
@@ -266,6 +267,10 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Tick;
 	else if (!strcmp(Name, "TESR_ParallaxData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.ParallaxData;
+	else if (!strcmp(Name, "TESR_BarkParallaxData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.BarkParallaxData;
+	else if (!strcmp(Name, "TESR_BarkReliefData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.POM.BarkReliefData;
 	else if (!strcmp(Name, "TESR_GrassScale"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Grass.Scale;
 	else if (!strcmp(Name, "TESR_GrassCollisionParams"))
@@ -400,6 +405,8 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.waterSettings;
 	else if (!strcmp(Name, "TESR_WaterShorelineParams"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.shorelineParams;
+	else if (!strcmp(Name, "TESR_WaterReflectionPlane"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Water.reflectionPlane;
 	else if (!strcmp(Name, "TESR_FogColor"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.fogColor;
 	else if (!strcmp(Name, "TESR_SunColor"))
@@ -476,6 +483,8 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BakeData;
 	else if (!strcmp(Name, "TESR_ShadowPointData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
+	else if (!strcmp(Name, "TESR_ShadowApplyData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ApplyData;
 	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
@@ -585,6 +594,9 @@ bool ShaderRecord::LoadShader(const char* Name, const char* DirPostFix) {
 		if (!TheSettingManager->SettingsMain.Shaders.POM) return false;
 		strcat(FileName, "POM");
 	}
+	else if (!memcmp(Name, "BARK", 4)) {
+		strcat(FileName, "POM"); // Loaded even with POM off: the menu can turn it on later.
+	}
 	else if (!memcmp(Name, "SKIN", 4)) {
 		if (!TheSettingManager->SettingsMain.Shaders.Skin) return false;
 
@@ -617,12 +629,12 @@ bool ShaderRecord::LoadShader(const char* Name, const char* DirPostFix) {
 		strcat(FileName, "Hdr10");
 	}
 	else if (!memcmp(Name, "ISHIT", 5)) {
-		if (!TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr)
+		if (!TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap)
 		{
 			strcat(FileName, "ExtraShaders");
 		}
 		else {
-			strcat(FileName, "PreHdrEffectPatches");
+			strcat(FileName, "BeforeTonemapEffectPatches");
 		}
 	}
 	else {
@@ -1159,7 +1171,7 @@ void ShaderManager::ChainBegin() {
 void ShaderManager::ChainEnd(IDirect3DSurface9* RenderTarget) {
 
 	IDirect3DDevice9* Device = TheRenderManager->device;
-	// In the pre-HDR chain the render target is EffectSurface, where the rotation
+	// When the chain runs before tone mapping, the render target is EffectSurface, where the rotation
 	// may end; skip that self-copy.
 	if (ChainSurf[ChainCur] != RenderTarget) {
 		Device->StretchRect(ChainSurf[ChainCur], NULL, RenderTarget, NULL, D3DTEXF_NONE);
@@ -1219,6 +1231,8 @@ ShaderManager::ShaderManager() {
 	RenderedBufferFilled = false;
 	DepthBufferFilled = false;
 	PreWaterDepthBufferFilled = false;
+	SortedAlphaReached = false;
+	AOMidSceneApplied = false;
 	InMainScenePass = false;
 	GrassCollisionSourceCount = 0;
 	EffectVertex = NULL;
@@ -1231,6 +1245,9 @@ ShaderManager::ShaderManager() {
 	ShellFlattenVertexShader = NULL;
 	ShellFlattenPixelShader = NULL;
 	ShellCopyPixelShader = NULL;
+	ShellSeamDebugPixel = NULL;
+	ShellSeamDebugPixelShader = NULL;
+	ShellSeamDebugFailed = false;
 	ShellFlattenFailed = false;
 	CachedStateBlock = NULL;
 	CachedStateBlockDevice = NULL;
@@ -1319,6 +1336,9 @@ ShaderManager::ShaderManager() {
 	if (TheSettingManager->SettingsMain.Develop.CompileShaders) {
 		CompileShaders(ShadersPath);
 	}
+#if defined(OBLIVION)
+	BarkParallax::Load();
+#endif
 }
 
 void ShaderManager::CreateEffects() {
@@ -2119,7 +2139,7 @@ static void CollectActorsFromObjectList(TList<TESObjectREFR>::Entry* entry, TESO
 					float distSq = dx * dx + dy * dy;
 					if (distSq < maxTrackDistSq) {
 						float scale = GrassActorRadiusScale(ref);
-						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, scale }, distSq };
+						TrailActor actor = { { ref->refID, ref->pos.x, ref->pos.y, ref->pos.z, scale }, distSq };
 						InsertNearest(trail, kGrassMaxTrailActors, trailCount, actor);
 						float cullRadius = collisionRadius * scale + kGrassActorHalfHeight + kGrassViewMargin;
 						if (GrassSphereInView(cull, ref->pos.x, ref->pos.y, ref->pos.z + kGrassActorHalfHeight, cullRadius))
@@ -2198,7 +2218,7 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 
 	GrassTrail::Stamper stampers[1 + kGrassMaxTrailActors];
 	int stamperCount = 0;
-	stampers[stamperCount++] = { Player->refID, Player->pos.x, Player->pos.y, playerScale };
+	stampers[stamperCount++] = { Player->refID, Player->pos.x, Player->pos.y, Player->pos.z, playerScale };
 	for (int i = 0; i < trailActorCount; i++)
 		stampers[stamperCount++] = trailActors[i].stamper;
 	GrassTrail::Constants trailConsts = {};
@@ -2209,12 +2229,21 @@ void ShaderManager::UpdateGrass(ShaderConstants& ShaderConst) {
 }
 
 /// Packs the parallax height scale and its centering bias so the shader offset is a single mad,
-/// plus the shadow relief scale for the PAR shadow side channel.
+/// plus the shadow relief scale for the PAR shadow side channel. The tree bark set carries its own
+/// distance fade, like the near-land one (full strength to half the fade distance, zero at it).
 void ShaderManager::UpdatePOM(ShaderConstants& ShaderConst) {
 	float Scale = TheSettingManager->SettingsPOM.HeightMapScale;
 	ShaderConst.POM.ParallaxData.x = Scale;
 	ShaderConst.POM.ParallaxData.y = -0.5f * Scale;
 	ShaderConst.POM.ParallaxData.z = TheSettingManager->SettingsPOM.ShadowReliefScale;
+
+	float BarkScale = TheSettingManager->SettingsPOM.BarkParallaxScale;
+	float BarkFadeDistance = TheSettingManager->SettingsPOM.BarkParallaxFadeDistance;
+	ShaderConst.POM.BarkParallaxData.x = BarkScale;
+	ShaderConst.POM.BarkParallaxData.y = -0.5f * BarkScale;
+	ShaderConst.POM.BarkParallaxData.z = BarkFadeDistance > 0.0f ? -2.0f / BarkFadeDistance : 0.0f;
+	ShaderConst.POM.BarkParallaxData.w = BarkFadeDistance > 0.0f ? 2.0f : 1.0f;
+	ShaderConst.POM.BarkReliefData.x = TheSettingManager->SettingsPOM.BarkShadowReliefScale;
 }
 
 /// Packs the terrain shader settings: specular/noise tuning, and the near-land parallax scale with
@@ -3399,7 +3428,7 @@ bool ShaderManager::CreateAOTemporalTargets() {
 
 }
 
-bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget) {
+bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool MidScene) {
 
 	EffectRecord* Effect = AmbientOcclusionTemporalEffect;
 	if (!Effect || AOTemporalFailed) return false;
@@ -3420,7 +3449,8 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 		return false;
 	}
 
-	UInt32 Frame = EffectChainFrame;
+	// The mid-scene run precedes this frame's chain, which is what bumps EffectChainFrame.
+	UInt32 Frame = MidScene ? EffectChainFrame + 1 : EffectChainFrame;
 	D3DXVECTOR3 Camera(TheRenderManager->CameraPosition.x, TheRenderManager->CameraPosition.y, TheRenderManager->CameraPosition.z);
 	D3DXVECTOR3 Moved = Camera - AOTemporalLastCamera;
 	double NowMs = TheFrameRateManager->GetPerformance();
@@ -3439,8 +3469,10 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 	IDirect3DTexture9* HistoryPrev = AOTemporalTexture[AOTarget_History0 + AOTemporalHistory];
 	IDirect3DTexture9* HistoryCur = AOTemporalTexture[AOTarget_History0 + Cur];
 
-	EffCountEffect();
-	EffMark(Effect->ProfileName.c_str());
+	if (!MidScene) {
+		EffCountEffect();
+		EffMark(Effect->ProfileName.c_str());
+	}
 	Effect->Effect->SetTechnique(Compute);
 	Effect->SetCT();
 	Device->SetTexture(2, NULL);
@@ -3455,13 +3487,24 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 	Device->SetTexture(2, AOTemporalTexture[AOTarget_Blur]);
 	Effect->RenderPass(Device, 3, AOTemporalSurface[AOTarget_Raw]);
 
-	// Combine joins the chain like any effect; SetCT inside RunEffect leaves s2/s3 alone because
-	// their texture records are empty.
-	Device->SetRenderTarget(0, RenderTarget);
-	Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
-	Device->SetTexture(3, HistoryCur);
 	Effect->Effect->SetTechnique(Combine);
-	RunEffect(Effect, Device, RenderTarget, true, false);
+	if (MidScene) {
+		// Combine reads the scene and overwrites it, so it reads a copy (which also resolves a
+		// multisampled target). EffectSurface is free scratch until the effect chain.
+		Device->StretchRect(RenderTarget, NULL, EffectSurface, NULL, D3DTEXF_NONE);
+		Device->SetTexture(Effect->SBRegister, EffectTexture);
+		Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
+		Device->SetTexture(3, HistoryCur);
+		Effect->RenderPass(Device, 0, RenderTarget);
+	}
+	else {
+		// Combine joins the chain like any effect; SetCT inside RunEffect leaves s2/s3 alone because
+		// their texture records are empty.
+		Device->SetRenderTarget(0, RenderTarget);
+		Device->SetTexture(2, AOTemporalTexture[AOTarget_Raw]);
+		Device->SetTexture(3, HistoryCur);
+		RunEffect(Effect, Device, RenderTarget, true, false);
+	}
 	Device->SetTexture(2, NULL);
 	Device->SetTexture(3, NULL);
 
@@ -3474,8 +3517,68 @@ bool ShaderManager::RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDi
 
 }
 
+// A 3-unit margin, not stock's 20, which misfires with Enhanced Camera.
+bool ShaderManager::IsUnderwaterEffectActive(float CameraZ) {
+
+	return TheSettingManager->SettingsMain.Effects.Underwater && ShaderConst.HasWater && CameraZ < ShaderConst.Water.waterSettings.x + 3.0f;
+
+}
+
+// The file extension for a D3DXIMAGE_FILEFORMAT, or NULL when Type is not one.
+static const char* GetScreenshotExtension(UInt8 Type) {
+
+	switch (Type) {
+		case D3DXIFF_BMP: return ".bmp";
+		case D3DXIFF_JPG: return ".jpg";
+		case D3DXIFF_TGA: return ".tga";
+		case D3DXIFF_PNG: return ".png";
+		case D3DXIFF_DDS: return ".dds";
+		case D3DXIFF_PPM: return ".ppm";
+		case D3DXIFF_DIB: return ".dib";
+		case D3DXIFF_HDR: return ".hdr";
+		case D3DXIFF_PFM: return ".pfm";
+		default: return NULL;
+	}
+
+}
+
+// Saves Surface to a timestamped file in ScreenshotPath, as the ScreenshotType format, and tells the player whether it worked.
+static void SaveScreenshot(IDirect3DSurface9* Surface) {
+
+	const SettingsMainStruct::MainStruct& Settings = TheSettingManager->SettingsMain.Main;
+	const char* Extension = GetScreenshotExtension(Settings.ScreenshotType);
+
+	if (!Extension) {
+		Logger::Log("[Screenshot] ScreenshotType %u is not a known format (0-8)", Settings.ScreenshotType);
+		MenuManager->ShowMessage("Screenshot failed! Unknown ScreenshotType.");
+		return;
+	}
+
+	char Filename[MAX_PATH];
+	char Name[80];
+	time_t CurrentTime = time(NULL);
+
+	strcpy(Filename, Settings.ScreenshotPath);
+	strcat(Filename, ScreenshotFilenamePrefix);
+	strftime(Name, 80, "%Y%m%d %H.%M.%S", localtime(&CurrentTime));
+	strcat(Filename, Name);
+	strcat(Filename, Extension);
+	if (GetFileAttributesA(Settings.ScreenshotPath) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(Settings.ScreenshotPath, NULL);
+
+	HRESULT Result = D3DXSaveSurfaceToFileA(Filename, (D3DXIMAGE_FILEFORMAT)Settings.ScreenshotType, Surface, NULL, NULL);
+	if (FAILED(Result)) {
+		Logger::Log("[Screenshot] Saving %s (ScreenshotType %u) failed: %08X", Filename, Settings.ScreenshotType, (UInt32)Result);
+		MenuManager->ShowMessage("Screenshot failed! See OblivionReloaded.log.");
+		return;
+	}
+	MenuManager->ShowMessage("Screenshot taken!");
+
+}
+
 void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	EffectChainFrame++;
+	bool AOAppliedMidScene = AOMidSceneApplied;
+	AOMidSceneApplied = false;
 	SettingsMainStruct::EffectsStruct* Effects = &TheSettingManager->SettingsMain.Effects;
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	bool isExteriorLike = Player->IsExteriorLike();
@@ -3499,8 +3602,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	if (Effects->Bloom) {
 		RunEffect(BloomEffect, Device, RenderTarget, true, false);
 	}
-	// A 3-unit margin, not stock's 20, which misfires with Enhanced Camera.
-	if (Effects->Underwater && ShaderConst.HasWater && TheRenderManager->CameraPosition.z < ShaderConst.Water.waterSettings.x + 3.0f) {
+	if (IsUnderwaterEffectActive(TheRenderManager->CameraPosition.z)) {
 		if (TheRenderManager->CameraPosition.z < ShaderConst.Water.waterSettings.x) {
 			if (ShaderConst.WaterLens.Percent > -2.0f) ShaderConst.WaterLens.Percent = ShaderConst.WaterLens.Percent - 1.0f;
 		}
@@ -3521,7 +3623,7 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 				RunEffect(SnowEffect, Device, RenderTarget, false, false);
 			}
 		}
-		if (Effects->AmbientOcclusion && ShaderConst.AmbientOcclusion.Enabled) {
+		if (Effects->AmbientOcclusion && ShaderConst.AmbientOcclusion.Enabled && !AOAppliedMidScene) {
 			if (!ShaderConst.AmbientOcclusion.TemporalEnabled || !RenderAmbientOcclusionTemporal(Device, RenderTarget))
 				RunEffect(AmbientOcclusionEffect, Device, RenderTarget, true, false);
 		}
@@ -3600,27 +3702,14 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 
 	EffectProfileChainEnd(); // exclude the (rare) screenshot save below from timing
 
-	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) {
-		char Filename[MAX_PATH];
-		char Name[80];
-		time_t CurrentTime = time(NULL);
+	// After the chain, so no effect repaints the pixels it marks, and before the screenshot.
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug >= 3) RenderShellSeamDebug(RenderTarget);
 
-		strcpy(Filename, TheSettingManager->SettingsMain.Main.ScreenshotPath);
-		strcat(Filename, ScreenshotFilenamePrefix);
-		strftime(Name, 80, "%Y%m%d %H.%M.%S", localtime(&CurrentTime));
-		strcat(Filename, Name);
-		if (TheSettingManager->SettingsMain.Main.ScreenshotType == 0)
-			strcat(Filename, ".bmp");
-		else
-			strcat(Filename, ".jpg");
-		if (GetFileAttributesA(TheSettingManager->SettingsMain.Main.ScreenshotPath) == INVALID_FILE_ATTRIBUTES) CreateDirectoryA(TheSettingManager->SettingsMain.Main.ScreenshotPath, NULL);
-		D3DXSaveSurfaceToFileA(Filename, (D3DXIMAGE_FILEFORMAT)TheSettingManager->SettingsMain.Main.ScreenshotType, RenderTarget, NULL, NULL);
-		MenuManager->ShowMessage("Screenshot taken!");
-	}
+	if (TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Main.ScreenshotKey)) SaveScreenshot(RenderTarget);
 }
 
-void ShaderManager::RenderEffectsPreHdr(IDirect3DSurface9* RenderTargetParam) {
-	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsPreHdr);
+void ShaderManager::RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTargetParam) {
+	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsBeforeTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
 	int rs1 = RenderState->GetRenderState(D3DRS_ZENABLE); //1
@@ -3647,8 +3736,8 @@ void ShaderManager::RenderEffectsPreHdr(IDirect3DSurface9* RenderTargetParam) {
 	RenderState->SetRenderState(D3DRS_COLORWRITEENABLE, rs4, 0); //0
 }
 
-void ShaderManager::RenderEffectsPostHdr(IDirect3DSurface9* RenderTargetParam) {
-	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsPostHdr);
+void ShaderManager::RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTargetParam) {
+	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsAfterTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	TheRenderManager->SetupSceneCamera();
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
@@ -3682,11 +3771,11 @@ static void RestoreTargets(IDirect3DDevice9* Device, IDirect3DStateBlock9* State
 // Snapshots the whole device state into CachedStateBlock, so a mid-scene pass can restore it exactly.
 // Replaces a per-call CreateStateBlock(D3DSBT_ALL): that allocates a block AND captures, and only the
 // capture is wanted after the first time. The state SET a block records is fixed when it is created,
-// and D3DSBT_ALL is every state there is, so the one block serves all three callers regardless of
+// and D3DSBT_ALL is every state there is, so the one block serves every caller regardless of
 // which of them built it. False means no block is available and the caller must bail out rather than
 // run a pass it cannot undo.
 //
-// The three callers are sequential top-level calls from the render hook and never nest, so there is
+// The callers are sequential top-level calls from the render hook and never nest, so there is
 // never more than one live capture - if that ever changes, this has to go back to per-call blocks.
 bool ShaderManager::CaptureDeviceState() {
 
@@ -3798,6 +3887,18 @@ static bool CanBlendIntoSurface(IDirect3DSurface9* Surface) {
 
 }
 
+// Points an effect's TESR_DepthBufferPreWater samplers at ShellDepth, for the shadow apply over the
+// near shell. Called after SetCT; the caller's state block restores the bindings.
+static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) {
+
+	for (UInt32 c = 0; c < Effect->TextureShaderValuesCount; c++) {
+		ShaderValue* Value = &Effect->TextureShaderValues[c];
+		if (Value->Texture && Value->Texture->Texture == TheRenderManager->DepthTexturePreWater)
+			TheRenderManager->device->SetTexture(Value->RegisterIndex, ShellDepth);
+	}
+
+}
+
 // True for a shadow effect compiled to output its shadow factor rather than the shadowed colour
 // (see ShadowOutputsFactor in ShadowsExteriors.fx.hlsl). A stale compiled effect lacks the marker.
 static bool OutputsShadowFactor(EffectRecord* Effect) {
@@ -3816,12 +3917,20 @@ static bool OutputsShadowFactor(EffectRecord* Effect) {
 // The engine is mid-accumulation here, so all device changes go through raw Device calls (NOT
 // NiDX9RenderState, whose cache must keep matching the device) and are bracketed by a full state
 // block, restoring the exact device state the engine's state caches believe is current.
-void ShaderManager::RenderShadowsMidScene() {
+//
+// With the near shell, everything nearer than M draws after the far pass's apply, so it runs a second
+// time (Shell) over the shell alone: the effects read the shell's own depth resolve, where untouched
+// pixels sit at ShellDepth.ClearDepth and pass the sky guard unchanged. The shell run never copies to
+// TESR_RenderedBuffer, which still serves the far water: CaptureShellRenderedBuffer refreshes it
+// over the shell's coverage straight after.
+void ShaderManager::RenderShadowsMidScene(bool Shell) {
 
 	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && ShadowsExteriorsEffect && Player->GetWorldSpace();
 	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing && ShadowsPointEffect
 		&& TheShadowManager && TheShadowManager->PointSlotsShaded > 0;
 	if (!DoSun && !DoPoint) return;
+	// Both effects sample the side channel, which the last opaque draw can leave bound as render target 1.
+	BindPOMDepth(false);
 
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	IDirect3DSurface9* SceneRT = NULL;
@@ -3844,15 +3953,34 @@ void ShaderManager::RenderShadowsMidScene() {
 		if (PointMultiplies) DoPoint = false;
 		if (!DoSun && !DoPoint) { SceneRT->Release(); return; }
 	}
+	if (Shell) {
+		// The copy path would overwrite the far water's TESR_RenderedBuffer.
+		DoSun = SunMultiplies;
+		DoPoint = PointMultiplies;
+		if ((!DoSun && !DoPoint) || !RenderManager::ShellActive || !CreateShellMask()) { SceneRT->Release(); return; }
+		TheRenderManager->ResolveDepthInto(ShellMaskTexture);
+	}
 	if (!CaptureDeviceState()) { SceneRT->Release(); return; }
 
 	// This runs inside the near-water draw's setup: the engine builds that draw's transform constants
 	// from these renderer matrices right after, so SetupSceneCamera's image-space rewrite must not leak.
+	// Shell water decodes TESR_DepthProjectionTransform, so the shell run's (n, M) row must not leak either.
 	D3DXMATRIXA16 EngineWorld = TheRenderManager->worldMatrix;
 	D3DMATRIX EngineView = TheRenderManager->viewMatrix;
 	D3DMATRIX EngineProj = TheRenderManager->projMatrix;
 	D3DMATRIX EngineInvView = TheRenderManager->invViewMatrix;
-	TheRenderManager->SetupSceneCamera(); // CPU-side matrices only; refreshes WorldViewProj/InvViewProj for SetCT
+	D3DMATRIX PrevDepthProj = RenderManager::DepthProjMatrix;
+	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
+	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
+	// CPU-side matrices only; refreshes WorldViewProj/InvViewProj for SetCT
+	if (Shell)
+		TheRenderManager->SetupShellDepthCamera();
+	else
+		TheRenderManager->SetupSceneCamera();
+	// The shell needs the exact coverage cut: with a small near plane, the sky threshold (or any margin
+	// below the clear value) drops the shell's last ULPs before M, a visible unshadowed seam on surfaces
+	// crossing it. Untouched pixels read back the clear value exactly.
+	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellDepth.ClearDepth : 0.9999f;
 	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -3879,13 +4007,16 @@ void ShaderManager::RenderShadowsMidScene() {
 			if (!SunMultiplies) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, SunMultiplies);
 			ShadowsExteriorsEffect->SetCT();
+			if (Shell) BindShellDepth(ShadowsExteriorsEffect, ShellMaskTexture);
 			ShadowsExteriorsEffect->Render(Device, SceneRT, RenderedSurface, false, NULL, !SunMultiplies);
 			InSync = !SunMultiplies;
 		}
-		FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
-		// The probe writes raw visibility into its own target; blending would scale it.
-		Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-		RenderSunShadowProbe(Device);
+		if (!Shell) {
+			FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
+			// The probe writes raw visibility into its own target; blending would scale it.
+			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+			RenderSunShadowProbe(Device);
+		}
 	}
 	if (DoPoint) {
 		FrameProfiler::Scope PointScope(FrameProfiler::Buck_MidPoint);
@@ -3906,6 +4037,7 @@ void ShaderManager::RenderShadowsMidScene() {
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, PointMultiplies);
 			ShadowsPointEffect->SetCT();
+			if (Shell) BindShellDepth(ShadowsPointEffect, ShellMaskTexture);
 			ShadowsPointEffect->Render(Device, SceneRT, RenderedSurface, false, Desc.MultiSampleType == D3DMULTISAMPLE_NONE ? &Region : NULL, !PointMultiplies);
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 			if (HavePrev) Device->SetScissorRect(&PrevScissor);
@@ -3913,7 +4045,7 @@ void ShaderManager::RenderShadowsMidScene() {
 		}
 	}
 	// The near water refracts TESR_RenderedBuffer, so it must hold the shadowed scene.
-	if (!InSync) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
+	if (!InSync && !Shell) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 
 	FrameProfiler::Scope RestoreScope(FrameProfiler::Buck_MidRestore);
 	CachedStateBlock->Apply();
@@ -3921,7 +4053,93 @@ void ShaderManager::RenderShadowsMidScene() {
 	TheRenderManager->viewMatrix = EngineView;
 	TheRenderManager->projMatrix = EngineProj;
 	TheRenderManager->invViewMatrix = EngineInvView;
+	RenderManager::DepthProjMatrix = PrevDepthProj;
+	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
+	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
 	SceneRT->Release();
+
+}
+
+// Called from RenderHook's detour on the engine's sorted-list draw (0x7ACF40), whose first call in a
+// main pass comes after every opaque pass group, the grass and the near water. Image-space darkening
+// applied any later lands on top of mist and particles, which write no depth, outlining the geometry
+// behind them. The shadow fallback moves here from the end of the far pass for the same reason.
+void ShaderManager::RenderBeforeSortedAlpha() {
+
+	if (!InMainScenePass || SortedAlphaReached) return;
+	SortedAlphaReached = true;
+
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	FrameProfiler::GpuShaderSegment(NULL, "(mid-scene alpha)", "-", FrameProfiler::Seg_MidScene);
+	if (!PreWaterDepthBufferFilled) {
+		TheRenderManager->ResolvePreWaterDepthBuffer();
+		RenderShadowsMidScene();
+		PreWaterDepthBufferFilled = true;
+	}
+	AOMidSceneApplied = RenderAmbientOcclusionMidScene();
+
+}
+
+// Only the temporal ambient occlusion runs here: its Compute passes render into its own targets, so the
+// one scene copy Combine reads is the whole cost of moving it. The legacy effect stays in the chain.
+// With the near shell, this sees only the far pass's depth; the shell draws over it afterwards, and the
+// chain's flattened depth gave the shell no ambient occlusion either.
+bool ShaderManager::RenderAmbientOcclusionMidScene() {
+
+	SettingsMainStruct::EffectsStruct* Effects = &TheSettingManager->SettingsMain.Effects;
+	if (!Effects->AmbientOcclusion || !ShaderConst.AmbientOcclusion.Enabled || !ShaderConst.AmbientOcclusion.TemporalEnabled) return false;
+	if (!AmbientOcclusionTemporalEffect || AOTemporalFailed || !EffectVertex || !EffectSurface || !EffectTexture) return false;
+	NiCamera* Camera = WorldSceneGraph->camera;
+	if (!Camera || IsUnderwaterEffectActive(Camera->m_worldTransform.pos.z)) return false;
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	IDirect3DSurface9* SceneRT = NULL;
+	if (FAILED(Device->GetRenderTarget(0, &SceneRT)) || !SceneRT) return false;
+	// The last opaque draw can leave the POM side channel bound as render target 1.
+	BindPOMDepth(false);
+	if (!CaptureDeviceState()) { SceneRT->Release(); return false; }
+
+	FrameProfiler::GpuScope AOGpu(FrameProfiler::Gpu_MidAO);
+	TheRenderManager->ResolveDepthBuffer();
+	DepthBufferFilled = true;
+
+	// SetupSceneCamera rewrites the renderer matrices for image space; the engine's next draw builds its
+	// constants from them (see RenderShadowsMidScene).
+	D3DXMATRIXA16 EngineWorld = TheRenderManager->worldMatrix;
+	D3DMATRIX EngineView = TheRenderManager->viewMatrix;
+	D3DMATRIX EngineProj = TheRenderManager->projMatrix;
+	D3DMATRIX EngineInvView = TheRenderManager->invViewMatrix;
+	D3DMATRIX PrevDepthProj = RenderManager::DepthProjMatrix;
+	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
+	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
+	TheRenderManager->SetupSceneCamera();
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
+
+	bool Rendered = RenderAmbientOcclusionTemporal(Device, SceneRT, true);
+
+	// SetRenderTarget resets the viewport, which the state block then restores.
+	Device->SetRenderTarget(0, SceneRT);
+	CachedStateBlock->Apply();
+	TheRenderManager->worldMatrix = EngineWorld;
+	TheRenderManager->viewMatrix = EngineView;
+	TheRenderManager->projMatrix = EngineProj;
+	TheRenderManager->invViewMatrix = EngineInvView;
+	RenderManager::DepthProjMatrix = PrevDepthProj;
+	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
+	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
+	SceneRT->Release();
+	return Rendered;
 
 }
 
@@ -4119,7 +4337,7 @@ bool ShaderManager::CreateShellCopy() {
 // continuous where a surface crosses M (the far pass has M + epsilon on its side of the line) and
 // every consumer quietly no-ops across the near band instead of answering from the wrong geometry.
 //
-// The coverage mask is free: the shell renders on a buffer cleared to ShellClearDepth, so a resolve
+// The coverage mask is free: the shell renders on a buffer cleared to ShellDepth.ClearDepth, so a resolve
 // taken now IS the mask - below the clear value means the shell wrote there. That is why no stencil
 // is involved. Stencil would have to be armed across the engine's own per-draw render state, which
 // is exactly how the original sky colour-write suppression failed, and the engine's stencil property
@@ -4209,7 +4427,7 @@ bool ShaderManager::CaptureShellRenderedBuffer() {
 	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	D3DXVECTOR4 CopyData(RenderManager::ShellCoveredMax, 0.0f, 0.0f, 0.0f);
+	D3DXVECTOR4 CopyData(RenderManager::ShellDepth.CoveredMax, 0.0f, 0.0f, 0.0f);
 	Device->SetPixelShaderConstantF(0, (const float*)&CopyData, 1);
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
@@ -4314,13 +4532,87 @@ void ShaderManager::FlattenShellDepthInto(IDirect3DTexture9* Target, IDirect3DSu
 	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	D3DXVECTOR4 FlattenData(RenderManager::ShellCoveredMax, 0.0f, 0.0f, 0.0f);
+	D3DXVECTOR4 FlattenData(RenderManager::ShellDepth.CoveredMax, 0.0f, 0.0f, 0.0f);
 	Device->SetPixelShaderConstantF(0, (const float*)&FlattenData, 1);
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
 	Device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
 
 	Device->SetTexture(0, NULL);
+	RestoreTargets(Device, CachedStateBlock, PrevRenderTarget, PrevDepthSurface);
+
+}
+
+// Develop.NearShellDebug = 3: replaces the frame with a map of which pass drew each pixel, to find
+// cracks along the near-shell boundary; 4: depth contours every 8 units instead (ShellSeamDebug.pso.hlsl). Reads the coverage
+// resolve FlattenShellDepth took after the last shell draw and the flattened far-pass depth, which
+// is untouched wherever the shell drew nothing.
+void ShaderManager::RenderShellSeamDebug(IDirect3DSurface9* RenderTarget) {
+
+	if (!RenderManager::ShellActive || !RenderManager::ShellDraws) return;
+	if (ShellFlattenFailed || ShellSeamDebugFailed || !ShellMaskTexture || !ShellFlattenVertexShader) return;
+	if (!EffectVertex || !RenderTarget || !TheRenderManager->DepthTexture) return;
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	if (!ShellSeamDebugPixelShader) {
+		ShellSeamDebugPixel = new ShaderRecord();
+		if (ShellSeamDebugPixel->LoadShader("ShellSeamDebug.pso")) Device->CreatePixelShader((const DWORD*)ShellSeamDebugPixel->Function, &ShellSeamDebugPixelShader);
+		if (!ShellSeamDebugPixelShader) {
+			delete ShellSeamDebugPixel;
+			ShellSeamDebugPixel = NULL;
+			ShellSeamDebugFailed = true;
+			Logger::Log("ERROR: ShellSeamDebug.pso not loaded. NearShellDebug = 3 is disabled - enable CompileShaders once to build it.");
+			return;
+		}
+	}
+
+	IDirect3DSurface9* PrevRenderTarget = NULL;
+	IDirect3DSurface9* PrevDepthSurface = NULL;
+	if (FAILED(Device->GetRenderTarget(0, &PrevRenderTarget)) || !PrevRenderTarget) return;
+	if (FAILED(Device->GetDepthStencilSurface(&PrevDepthSurface))) { PrevRenderTarget->Release(); return; }
+	if (!CaptureDeviceState()) {
+		PrevRenderTarget->Release();
+		if (PrevDepthSurface) PrevDepthSurface->Release();
+		return;
+	}
+
+	UnbindAllTextures(Device);
+	Device->SetRenderTarget(0, RenderTarget);
+	Device->SetDepthStencilSurface(NULL);
+	Device->SetVertexShader(ShellFlattenVertexShader);
+	Device->SetPixelShader(ShellSeamDebugPixelShader);
+	Device->SetTexture(0, ShellMaskTexture);
+	Device->SetTexture(1, TheRenderManager->DepthTexture);
+	for (DWORD s = 0; s < 2; s++) {
+		Device->SetSamplerState(s, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+		Device->SetSamplerState(s, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+		Device->SetSamplerState(s, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+		Device->SetSamplerState(s, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+		Device->SetSamplerState(s, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+		Device->SetSamplerState(s, D3DSAMP_SRGBTEXTURE, FALSE);
+	}
+	Device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	D3DXVECTOR4 SeamData[2] = {
+		D3DXVECTOR4(RenderManager::ShellDepth.Near, RenderManager::ShellBoundary, RenderManager::RealFar, 2.0f),
+		D3DXVECTOR4(RenderManager::ShellDepth.ClearDepth, RenderManager::ShellDepth.CoveredMax, RenderManager::ShellDepth.DecodeFar,
+			TheSettingManager->SettingsMain.Develop.NearShellDebug == 4 ? 8.0f : 0.0f),
+	};
+	Device->SetPixelShaderConstantF(0, (const float*)SeamData, 2);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
+	Device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
+
+	Device->SetTexture(0, NULL);
+	Device->SetTexture(1, NULL);
 	RestoreTargets(Device, CachedStateBlock, PrevRenderTarget, PrevDepthSurface);
 
 }

@@ -107,6 +107,7 @@ NiD3DVertexShader* ShaderIOHook::TrackCreateVertexShader(char* FileName, char* A
 	VertexShader->isSun = strstr(SunVertexShaders, VertexShader->ShaderName) != NULL;
 	VertexShader->isTree = strstr(TreeVertexShaders, VertexShader->ShaderName) != NULL;
 	VertexShader->isGrass = !memcmp(VertexShader->ShaderName, "GRASS", 5);
+	VertexShader->Bark = BarkPassForShader(VertexShader->ShaderName);
 	TheShaderManager->LoadShader(VertexShader);
 	VertexShader->hasNewHalfVector = VertexShader->ShaderProg && strstr(NewHalfVectorVertexShaders, VertexShader->ShaderName) != NULL;
 	return (NiD3DVertexShader*)VertexShader;
@@ -118,6 +119,13 @@ NiD3DVertexShader* ShaderIOHook::TrackCreateVertexShader(char* FileName, char* A
 static bool IsNearWaterShader(const char* Name) {
 
 	return !memcmp(Name, "WATER", 5) && Name[5] >= '0' && Name[5] <= '9' && atoi(Name + 5) < 12;
+
+}
+
+// Any numbered water surface, near or LOD; the pre-pass shaders fail the digit test.
+static bool IsWaterSurfaceShader(const char* Name) {
+
+	return !memcmp(Name, "WATER", 5) && Name[5] >= '0' && Name[5] <= '9';
 
 }
 
@@ -134,7 +142,9 @@ NiD3DPixelShader* ShaderIOHook::TrackCreatePixelShader(char* FileName, char* Arg
 	PixelShader->isSkin = strstr(SkinPixelShaders, PixelShader->ShaderName) != NULL;
 	PixelShader->isRefraction = strstr(RefractionPixelShaders, PixelShader->ShaderName) != NULL;
 	PixelShader->isNearWater = IsNearWaterShader(PixelShader->ShaderName);
+	PixelShader->isWaterSurface = IsWaterSurfaceShader(PixelShader->ShaderName);
 	PixelShader->isWetActor = strstr(WetActorPixelShaders, PixelShader->ShaderName) != NULL;
+	PixelShader->Bark = BarkPassForShader(PixelShader->ShaderName);
 	TheShaderManager->LoadShader(PixelShader);
 	// Name only: the menu can load or unload the override later, so the per-draw gate checks ShaderProg.
 	PixelShader->isPOMShadowWriter = strstr(POMShadowPixelShaders, PixelShader->ShaderName) != NULL;

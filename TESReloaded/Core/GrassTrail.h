@@ -5,8 +5,8 @@
 /// a coarse far map (tall grass and shrubs, no groundcover) covers actors out to the grass draw distance.
 namespace GrassTrail {
 
-/// One actor pressing grass this frame.
-struct Stamper { UInt32 RefId; float X, Y, RadiusScale; };
+/// One actor pressing grass this frame; X, Y, Z is the world position of its feet.
+struct Stamper { UInt32 RefId; float X, Y, Z, RadiusScale; };
 
 /// Per-frame constants: Window and FarWindow = (originX, originY, size, 1/size) of the fine and far maps;
 /// Time = (nowN, period, 1/recovery, omega), shared by both maps.

@@ -57,7 +57,8 @@ both COLOR outputs count. ps_3_0 has 10 inputs, but only USED inputs count (unre
 dropped), so check the compiled `dcl_` lines, not the struct.
 
 **Per-draw gate** (RenderHook `TrackSetupShaderPrograms`): RT1 is bound for a writer only in the main
-scene, only while its override is loaded (`ShaderProg`; the writer flags are NAME-only so menu
+scene (far pass `InMainScenePass` OR the near shell `CurrentPass == PassNear`; without the shell
+case, actors nearer than M lost the mark and with it their sun terminator darkening), only while its override is loaded (`ShaderProg`; the writer flags are NAME-only so menu
 loads/unloads are picked up), on an opaque first pass (ZWrite on, no blend), and when `ShadowManager::IsActorNormalDraw` finds
 the geometry's `m_parent` chain (≤32 hops) reaching `ActorNormalRoots`: one set, cleared at the start
 of `RenderShadowMaps`, filled with every actor ref root collected into MapSkin (sun) and then by

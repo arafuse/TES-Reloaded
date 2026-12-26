@@ -105,6 +105,9 @@ struct ShaderConstants {
 		D3DXVECTOR4		waterVolume;
 		D3DXVECTOR4		waterSettings;
 		D3DXVECTOR4		shorelineParams;
+		/// TESR_WaterReflectionPlane: x the height the reflection map mirrors about, y the reflection
+		/// fade (0 hidden to 1), z the height match tolerance, w 1 when the plane pick is enabled and a fresh reflection plane is recorded.
+		D3DXVECTOR4		reflectionPlane;
 	};
 	struct GrassStruct {
 		D3DXVECTOR4		Scale;
@@ -121,6 +124,8 @@ struct ShaderConstants {
 	};
 	struct POMStruct {
 		D3DXVECTOR4		ParallaxData;	// x = height scale, y = -0.5 * scale (offset bias), z = shadow relief scale
+		D3DXVECTOR4		BarkParallaxData;	// x = scale, y = -0.5 * scale, z = fade slope, w = fade bias
+		D3DXVECTOR4		BarkReliefData;		// x = shadow relief scale
 	};
 	struct TerrainStruct {
 		D3DXVECTOR4		Data;
@@ -153,6 +158,9 @@ struct ShaderConstants {
 		// Scene lights that hold no slot, 4 per matrix: row = xyz camera-relative, w = radius (0 = empty).
 		D3DXMATRIX		FillLights[2];
 		D3DXVECTOR4		FillLuminance[2];	// one component per FillLights row
+		// Set per apply run: x = raw depth at or above which the sun and point applies skip a pixel as sky,
+		// or, over the near shell, as a pixel the shell never drew.
+		D3DXVECTOR4		ApplyData;
 	};
 	struct PrecipitationsStruct {
 		D3DXVECTOR4		RainData;
@@ -491,10 +499,23 @@ public:
 	bool					LoadEffect(EffectRecord* TheEffect, char* Filename, char* CustomEffectName);
 	void					LoadEffectSettings();
 	void					DisposeEffect(EffectRecord* TheEffect);
-	void					RenderEffectsPreHdr(IDirect3DSurface9* RenderTarget);
-	void					RenderEffectsPostHdr(IDirect3DSurface9* RenderTarget);
+	/// Runs the effect chain on the floating-point scene, leaving the result in EffectTexture for the
+	/// engine's tone mapping to read. Used when RenderEffectsBeforeTonemap is set.
+	void					RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTarget);
+	/// Runs the effect chain in place on the engine's tone-mapped SDR image. The default order.
+	void					RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
-	void					RenderShadowsMidScene(); // sun + point shadow apply, run mid-scene before the first near-water draw
+	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
+	/// Runs once per main pass, right before the engine draws its first back-to-front sorted
+	/// (alpha-blended) list: every opaque draw, grass and near water are in by then, and no mist,
+	/// particle or other transparent draw yet. Applies the shadows if no near water did, then the
+	/// temporal ambient occlusion, so transparent draws composite over both.
+	void					RenderBeforeSortedAlpha();
+	/// The temporal ambient occlusion applied into the scene target mid-scene; see RenderBeforeSortedAlpha.
+	/// Returns false when it did not run, so the effect chain still applies the ambient occlusion.
+	bool					RenderAmbientOcclusionMidScene();
+	/// Whether the Underwater effect replaces this frame's underwater-incompatible effects for a camera at CameraZ.
+	bool					IsUnderwaterEffectActive(float CameraZ);
 	bool					POMDepthNeeded();
 	void					ClearPOMDepth();
 	void					BindPOMDepth(bool Bind);
@@ -506,6 +527,7 @@ public:
 	bool					CreateShellMask();		 // ShellMaskTexture, shared by the flatten and the capture
 	bool					CreateShellQuadVertexShader(); // ShellFlatten.vso, likewise shared
 	bool					CreateShellFlatten(IDirect3DTexture9* Target, IDirect3DSurface9** TargetSurface); // lazily builds what the flatten needs; false = feature stays off
+	void					RenderShellSeamDebug(IDirect3DSurface9* RenderTarget); // Develop.NearShellDebug = 3: paints each pixel by the pass that drew it, 4: depth contours; over the finished chain
 	bool					CreateShellCopy();		 // lazily builds what the masked capture needs; false = caller falls back to a blind blit
 	bool					CaptureDeviceState();	 // snapshot the full device state into CachedStateBlock; false = unavailable, caller must bail
 	void					ProfileBlitToSource(IDirect3DSurface9* RenderTarget); // counted scene->SourceSurface copy
@@ -531,8 +553,9 @@ public:
 	void					RunEffect(EffectRecord* Effect, IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool BlitSource, bool ClearRenderTarget);
 	/// Runs the temporal ambient occlusion (AmbientOcclusionTemporal.fx) in place of AmbientOcclusion.fx.
 	/// Returns false when it cannot run (effect not loaded, targets or techniques unavailable); the
-	/// caller then runs the legacy effect.
-	bool					RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget);
+	/// caller then runs the legacy effect. MidScene combines into RenderTarget, the live scene target,
+	/// from a copy of it in EffectSurface, instead of joining the effect chain.
+	bool					RenderAmbientOcclusionTemporal(IDirect3DDevice9* Device, IDirect3DSurface9* RenderTarget, bool MidScene = false);
 	/// Creates the temporal AO render targets; on failure releases any it made and returns false.
 	bool					CreateAOTemporalTargets();
 	void					SwitchShaderStatus(const char* Name);
@@ -599,8 +622,10 @@ public:
 	bool					RenderedBufferFilled;
 	bool					DepthBufferFilled;
 	bool					PreWaterDepthBufferFilled;
+	bool					SortedAlphaReached;		///< RenderBeforeSortedAlpha ran in this main pass; cleared at main-pass entry
+	bool					AOMidSceneApplied;		///< The ambient occlusion was applied mid-scene this frame, so the effect chain skips it
 	// True only while the MAIN WorldSceneGraph render is on the stack (set in
-	// RenderHook::TrackRenderObject). The three latches above are per-SCENE: ShaderManager::BeginScene
+	// RenderHook::TrackRenderObject). The three *Filled latches above are per-SCENE: ShaderManager::BeginScene
 	// clears them, and the game calls BeginScene again for the off-screen renders that follow the main
 	// pass - the water REFLECTION map among them (confirmed by [ReflDbg] log, 2026-07-17: the
 	// reflection renders AFTER the main pass, at 1024x1024, NOT through RenderObject(WorldSceneGraph)),
@@ -642,6 +667,9 @@ public:
 	ShaderRecord*			ShellCopyPixel;
 	IDirect3DVertexShader9*	ShellFlattenVertexShader;	// shared: the flatten quad and the masked colour copy use the same one
 	IDirect3DPixelShader9*	ShellFlattenPixelShader;
+	ShaderRecord*			ShellSeamDebugPixel;
+	IDirect3DPixelShader9*	ShellSeamDebugPixelShader;	// NearShellDebug = 3 view; built on first use
+	bool					ShellSeamDebugFailed;		// its shader is missing, so the view stays off
 	IDirect3DPixelShader9*	ShellCopyPixelShader;		// masked TESR_RenderedBuffer capture (CaptureShellRenderedBuffer)
 	bool					ShellFlattenFailed;			// latched on the first failure so it is not retried per frame;
 														// SHARED by both flatten targets - see CreateShellFlatten for why

@@ -22,6 +22,7 @@ float4 TESR_GrassTrailFarWindow : register(c246);
 sampler2D TESR_GrassTrailShrub : register(s0) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 sampler2D TESR_GrassTrailFarShrub : register(s1) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 #include "Includes/TreeCollision.hlsl"
+#include "Includes/BarkParallaxVS.hlsl"
 //
 //
 // Registers:
@@ -62,12 +63,13 @@ struct VS_INPUT {
 
 struct VS_OUTPUT {
     float4 position : POSITION;
-    float2 texcoord_0 : TEXCOORD0;
+    float3 texcoord_0 : TEXCOORD0;
     float3 texcoord_1 : TEXCOORD1;
     float3 texcoord_3 : TEXCOORD3;
     float4 texcoord_6 : TEXCOORD6;
     float4 texcoord_7 : TEXCOORD7;
     float4 texcoord_8 : TEXCOORD8;
+    float4 ParallaxView : TEXCOORD9;
     float4 color_2 : COLOR2;
 };
 
@@ -87,7 +89,8 @@ VS_OUTPUT main(VS_INPUT IN) {
     q0.x = IN.blendindices.y;
     r0.xyzw = TreeBranchPosition(IN.position, IN.blendindices);
     OUT.position.xyzw = mul(ModelViewProj, r0.xyzw);
-    OUT.texcoord_0.xy = IN.texcoord_0.xy;
+    OUT.texcoord_0 = float3(IN.texcoord_0.xy, OUT.position.w);
+    OUT.ParallaxView = BarkParallaxView(ModelViewProj, r0.xyz, TanSpaceProj);
     OUT.texcoord_1.xyz = normalize(mul(TanSpaceProj, LightDirection[0].xyz));
     OUT.texcoord_3.xyz = mul(TanSpaceProj, normalize(normalize(EyePosition.xyz - r0.xyz) + LightDirection[0].xyz));
     OUT.texcoord_6 = mul(OUT.position, TESR_ShadowCameraToLightTransform[0]);

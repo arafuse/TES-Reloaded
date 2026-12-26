@@ -16,6 +16,7 @@ SpeedTree. Shrubs bend away from actors (`TreeCollision.cpp`, the shrub layer of
   Leaves `STLEAF000-003.vso`, vs_1_1.
 - Overridden in `Shaders/ExtraShaders`: STB1009 (VS+PS), STB2003/2005/2007/2009/2015/2016 VS, all four
   STLEAF VS, STLEAF2000/2001 PS. `isTree` (ShaderIOHook `TreeVertexShaders`) covers only 2005/2007/2009/2015.
+  On branch draws the paired SLS pixel shaders are swapped for bark ones ([[bark-parallax]]).
 
 **Constant space is roomy** (branch overrides reach c73, leaves c81 + c100-103 + c150-153, fronds
 c33), unlike [[grass-vs-constant-budget]]. Every stock tree VS bends by `blendindices.x` (SpeedTree
@@ -72,5 +73,5 @@ catches it). The include nests `#include "../Grass/Includes/GrassTrail.hlsl"`, w
 from the TOP-LEVEL shader's folder ([[fxc-verify-shader-edits]]).
 
 **How to apply:** the `[GrassOrderDbg]` one-frame capture (`Develop.LogShaders` key) is the ground
-truth for which variants draw. Related: [[speedtree-property-not-pp-lighting]],
+truth for which variants draw. Related: [[speedtree-property-classes]],
 [[shader-pipeline-facts]], [[oblivion-pdb-symbols]].

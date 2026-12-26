@@ -44,7 +44,7 @@ struct TrailSet {
 };
 
 // A stamper's position on the previous frame and the trail time of its last stamp.
-struct StamperState { float X, Y; double StampTime; };
+struct StamperState { float X, Y, Z; double StampTime; };
 
 TrailSet Fine;
 TrailSet Far;
@@ -170,6 +170,12 @@ D3DXVECTOR4 WindowConstant(const GrassTrailMap::Map& Map) {
 	return D3DXVECTOR4(Map.OriginX(), Map.OriginY(), Map.WindowSize(), 1.0f / Map.WindowSize());
 }
 
+// Height of a stamper's feet above the terrain; 0 (on the ground) where there is no loaded terrain to measure.
+float TerrainClearance(const Stamper& S) {
+	float Height = 0.0f;
+	return Tes->GetTerrainHeight(S.X, S.Y, Height) ? S.Z - Height : 0.0f;
+}
+
 float FarRadius(float Radius) {
 	return Radius > 0.0f ? (std::max)(Radius, kFarMinStampCells * GrassTrailMap::kFarCellSize) : 0.0f;
 }
@@ -232,20 +238,22 @@ void Update(const Stamper* Stampers, int Count, float PlayerX, float PlayerY, co
 		auto It = LastStamps.find(S.RefId);
 		bool Moving = false;
 		if (It != LastStamps.end()) {
-			float Dx = S.X - It->second.X, Dy = S.Y - It->second.Y;
-			Moving = Dx * Dx + Dy * Dy >= kStationaryDist * kStationaryDist;
+			float Dx = S.X - It->second.X, Dy = S.Y - It->second.Y, Dz = S.Z - It->second.Z;
+			Moving = Dx * Dx + Dy * Dy + Dz * Dz >= kStationaryDist * kStationaryDist;
 			It->second.X = S.X;
 			It->second.Y = S.Y;
+			It->second.Z = S.Z;
 			if (!Moving && TrailClock - It->second.StampTime < kStampMinInterval) continue;
 			It->second.StampTime = TrailClock;
 		} else {
-			LastStamps[S.RefId] = { S.X, S.Y, TrailClock };
+			LastStamps[S.RefId] = { S.X, S.Y, S.Z, TrailClock };
 		}
 		float Hold = Moving ? 0.0f : GrassTrailMap::kStampHold;
+		float Clearance = TerrainClearance(S);
 		float TallRadius = Settings.CollisionRadius * S.RadiusScale;
 		float ShrubRadius = Settings.TreeCollision ? Settings.TreeCollisionRadius * S.RadiusScale : 0.0f;
-		Fine.Map->Stamp({ S.X, S.Y, TallRadius, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius, Hold });
-		Far.Map->Stamp({ S.X, S.Y, FarRadius(TallRadius), 0.0f, FarRadius(ShrubRadius), Hold });
+		Fine.Map->Stamp({ S.X, S.Y, TallRadius, Settings.GroundcoverPressRadius * S.RadiusScale, ShrubRadius, Hold, Clearance });
+		Far.Map->Stamp({ S.X, S.Y, FarRadius(TallRadius), 0.0f, FarRadius(ShrubRadius), Hold, Clearance });
 	}
 
 	Upload(Fine);

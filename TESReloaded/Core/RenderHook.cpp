@@ -7,7 +7,9 @@
 #include "WetActors.h"
 #include "GrassTrail.h"
 #include "OcclusionCulling.h"
+#include "WaterReflectionPlane.h"
 #include "LightMerge.h"
+#include "BarkParallax.h"
 #include "HavokStripProfile.h"
 
 // --- Whole-frame plugin profiler (Develop.ProfileFrame) -----------------------
@@ -25,8 +27,8 @@ namespace FrameProfiler {
 		const char* const BucketNames[Buck_COUNT] = {
 			"FrameTotal",
 			"UpdateShaderStates", "SetSceneGraph", "UpdateConstants", "ShadowMaps",
-			"Effects:PreHdr", "Effects:PostHdr", "BeginScene", "ShaderHook",
-			"Occ:Begin", "Occ:End", "Occ:Issue",
+			"Effects:BeforeTonemap", "Effects:AfterTonemap", "BeginScene", "ShaderHook",
+			"Occ:Begin", "Occ:End", "Occ:Issue", "MidAlpha",
 			"Hook:Engine", "Hook:SetCT", "Hook:Resolve", "Hook:MidScene", "Hook:ShellWater",
 			"Mid:Resolve", "Mid:Setup", "Mid:Sun", "Mid:Probe", "Mid:ProbeRead", "Mid:Point", "Mid:Restore",
 			"GrassTrail",
@@ -35,12 +37,12 @@ namespace FrameProfiler {
 		};
 		const char* const GpuBucketNames[Gpu_COUNT] = {
 			"GPU:ShadowMaps", "GPU:ShadowExt", "GPU:ShadowPoint", "GPU:MainPass",
-			"GPU:MidSun", "GPU:MidPoint", "GPU:Shell", "GPU:FirstPerson",
+			"GPU:MidSun", "GPU:MidPoint", "GPU:MidAO", "GPU:Shell", "GPU:FirstPerson",
 			"GPU:TreesNear", "GPU:TreesFar", "GPU:ActorOverlay", "GPU:TreesCopyNear", "GPU:TreesCopyFar"
 		};
 		const char* const GpuBucketNotes[Gpu_COUNT] = {
 			"", "  (in ShadowMaps)", "  (in ShadowMaps)", "",
-			"  (in MainPass unless no near water)", "  (in MainPass unless no near water)", "", "",
+			"  (in MainPass unless no near water)", "  (in MainPass unless no near water)", "  (in MainPass)", "", "",
 			"  (in ShadowExt)", "  (in ShadowExt)", "  (in ShadowExt)", "  (in TreesNear)", "  (in TreesFar)"
 		};
 		const char* const CounterNames[Cnt_COUNT] = {
@@ -269,23 +271,23 @@ namespace FrameProfiler {
 			double pctInv = total > 0.0 ? 100.0 / total : 0.0;
 
 			Logger::Log("[FrameProfile] avg over %d frames (ms/frame; max = worst single frame):", gFrames);
-			Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   CPU submission envelope", "FrameTotal", total, gMaxMs[Buck_FrameTotal]);
+			Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   CPU submission envelope", "FrameTotal", total, gMaxMs[Buck_FrameTotal]);
 			if (gGpuSamples)
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   %u samples", "FrameTotal GPU", gGpuMs / gGpuSamples, gGpuMaxMs, gGpuSamples);
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   %u samples", "FrameTotal GPU", gGpuMs / gGpuSamples, gGpuMaxMs, gGpuSamples);
 			else
-				Logger::Log("[FrameProfile]   %-18s (no samples: available=%d notReady=%u disjoint=%u)", "FrameTotal GPU", (int)gGpuAvailable, gGpuRejNotReady, gGpuRejDisjoint);
+				Logger::Log("[FrameProfile]   %-21s (no samples: available=%d notReady=%u disjoint=%u)", "FrameTotal GPU", (int)gGpuAvailable, gGpuRejNotReady, gGpuRejDisjoint);
 
 			double sum = 0.0;
 			Logger::Log("[FrameProfile]   -- plugin buckets (disjoint; subtracted from the envelope) --");
 			for (int i = TopLevelBegin; i < TopLevelEnd; i++) {
 				double ms = gAccumMs[i] * inv;
 				sum += ms;
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
 					BucketNames[i], ms, gMaxMs[i], ms * pctInv, gCalls[i] * inv);
 			}
 			// A negative residual means two top-level buckets overlapped, i.e. the
 			// disjointness assumption is wrong - not that the game render is free.
-			Logger::Log("[FrameProfile]   %-18s %8.4f ms                       %6.2f %%  (game render + unhooked plugin work)",
+			Logger::Log("[FrameProfile]   %-21s %8.4f ms                       %6.2f %%  (game render + unhooked plugin work)",
 				"Other", total - sum, (total - sum) * pctInv);
 
 			Logger::Log("[FrameProfile]   -- ShaderHook detail (NESTED; not part of the sum above) --");
@@ -293,7 +295,7 @@ namespace FrameProfiler {
 				if (i == Buck_MidResolve) Logger::Log("[FrameProfile]   -- Hook:MidScene detail (NESTED; Mid:ProbeRead is inside Mid:Probe) --");
 				if (i == Buck_PassFar) Logger::Log("[FrameProfile]   -- pass spans (whole-pass CPU, cull + draws; overlap the buckets above) --");
 				double ms = gAccumMs[i] * inv;
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
 					BucketNames[i], ms, gMaxMs[i], ms * pctInv, gCalls[i] * inv);
 			}
 
@@ -301,10 +303,10 @@ namespace FrameProfiler {
 				Logger::Log("[FrameProfile]   -- GPU ranges (ms on frames that ran them; nested ranges noted) --");
 				for (int b = 0; b < Gpu_COUNT; b++) {
 					if (gRangeSamples[b])
-						Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   %u samples%s", GpuBucketNames[b],
+						Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   %u samples%s", GpuBucketNames[b],
 							gRangeMs[b] / gRangeSamples[b], gRangeMaxMs[b], gRangeSamples[b], GpuBucketNotes[b]);
 					else
-						Logger::Log("[FrameProfile]   %-18s (not run)", GpuBucketNames[b]);
+						Logger::Log("[FrameProfile]   %-21s (not run)", GpuBucketNames[b]);
 				}
 				ReportShaders();
 			}
@@ -317,7 +319,7 @@ namespace FrameProfiler {
 				scopes, qpcUs, scopes * 2.0 * qpcUs / 1000.0, DrawCensus ? "ON" : "off");
 			Logger::Log("[FrameProfile]   -- counters (per frame) --");
 			for (int i = 0; i < Cnt_COUNT; i++)
-				Logger::Log("[FrameProfile]   %-18s %9.1f  (max %u)", CounterNames[i], gAccumCounters[i] * inv, gMaxCounters[i]);
+				Logger::Log("[FrameProfile]   %-21s %9.1f  (max %u)", CounterNames[i], gAccumCounters[i] * inv, gMaxCounters[i]);
 		}
 
 		// Each report window stands alone, so two builds can be compared by reading
@@ -754,6 +756,8 @@ bool RenderHook::TrackEndTargetGroup(NiCamera* Camera, NiRenderTargetGroup* Targ
 
 }
 
+// The engine's own HDR image-space shader: eye adaptation, bloom and tone mapping of the
+// floating-point scene down to SDR. Not the HDR10 output (Hdr10Output.cpp).
 void (__thiscall RenderHook::* HDRRender)(NiScreenElements*, BSRenderedTexture**, BSRenderedTexture**, UInt8);
 void (__thiscall RenderHook::* TrackHDRRender)(NiScreenElements*, BSRenderedTexture**, BSRenderedTexture**, UInt8);
 void RenderHook::TrackHDRRender(NiScreenElements* ScreenElements, BSRenderedTexture** RenderedTexture1, BSRenderedTexture** RenderedTexture2, UInt8 Arg4) {
@@ -762,7 +766,7 @@ void RenderHook::TrackHDRRender(NiScreenElements* ScreenElements, BSRenderedText
 	
 	// Not for the savegame thumbnail: it skips OR's effect chain, so EffectTexture
 	// still holds the previous frame; let the engine tonemap its own render.
-	if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr && !TheRenderManager->IsSaveGameScreenShot) {
+	if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap && !TheRenderManager->IsSaveGameScreenShot) {
 		BSRenderedTexture* rt1 = *RenderedTexture1;
 		rt1->RenderedTexture->rendererData->dTexture = TheShaderManager->EffectTexture;
 		(this->*HDRRender)(ScreenElements, RenderedTexture1, RenderedTexture2, Arg4);
@@ -814,7 +818,7 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 			NiBound* Bound = Object->GetWorldBound();
 			if (Camera && Bound && Bound->Radius > 0.0f) {
 				// Bound top, not the node pivot: the pivot can sit arbitrarily far from the mesh.
-				if (Bound->Center.z + Bound->Radius < TheShaderManager->ShaderConst.Water.waterSettings.x) return;
+				if (Bound->Center.z + Bound->Radius < WaterReflectionPlane::ReflectionPlaneHeight(TheShaderManager->ShaderConst.Water.waterSettings.x)) return;
 
 				NiPoint2 BoundSize = { 0.0f, 0.0f };
 				TheRenderManager->GetScreenSpaceBoundSize(&BoundSize, Bound, Camera);
@@ -827,13 +831,18 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 }
 
 // NiRenderer_ReflectionPass (0x0049BEF0, thiscall, two dword arguments, ret 8), called once a frame
-// from 0x0049E9BF. Hooked only to time the whole reflection pass for the frame profiler.
+// from 0x0049E9BF. Hooked to time the whole reflection pass for the frame profiler and, for
+// WaterReflectionPlane, to apply the picked plane height before the pass and record the one it used.
 UInt32 (__thiscall RenderHook::* ReflectionPass)(UInt32, UInt32);
 UInt32 (__thiscall RenderHook::* TrackReflectionPass)(UInt32, UInt32);
 UInt32 RenderHook::TrackReflectionPass(UInt32 Arg1, UInt32 Arg2) {
 
+	WaterReflectionPlane::EndQuery();
 	FrameProfiler::Scope ReflectionScope(FrameProfiler::Buck_PassReflection);
-	return (this->*ReflectionPass)(Arg1, Arg2);
+	WaterReflectionPlane::BeginReflectionPass(this);
+	UInt32 Result = (this->*ReflectionPass)(Arg1, Arg2);
+	WaterReflectionPlane::AfterReflectionPass(this);
+	return Result;
 
 }
 #endif
@@ -880,6 +889,9 @@ static UInt32	ShellWaterDepthSamplers	= 0;
 // after the shell's opaque, detail and grass draws and before any of its water. Armed at the start
 // of the shell, latched at the shell's first NEAR-water draw. Read and written only at PassNear.
 static bool		ShellNearWaterPrepDone = false;
+
+// The shell's sun and point shadow apply has run this frame. Armed with ShellNearWaterPrepDone.
+static bool		ShellShadowsApplied = false;
 
 static int	GrassOrderSeq = 0;
 static int	GrassOrderGrassTraces = 0;
@@ -1073,8 +1085,8 @@ static void LogActorDraw(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiD
 
 }
 
-// SKY* vertex shaders write no depth in the near shell: they pin z == w, which the shell's sub-1.0
-// depth clear rejects, or sit far beyond its far plane at M.
+// SKY* vertex shaders write no depth in the near shell: they pin z == w or sit far beyond M, and the
+// shell's depth clear rejects both.
 static bool IsSkyShader(NiD3DVertexShaderEx* VertexShader) {
 
 	return VertexShader && VertexShader->ShaderName && !memcmp(VertexShader->ShaderName, "SKY", 3);
@@ -1093,17 +1105,30 @@ static void LogShellPassDraw(const char* Tag, int Index, NiGeometry* Geometry, N
 		float dz = WorldTransform->pos.z - CamPos.z;
 		Dist = sqrtf(dx * dx + dy * dy + dz * dz);
 	}
-	Logger::Log("%s %04d VS=%s PS=%s Geo=%s pin=%d cweIn=%d dist=%.1f ZEnable=%d ZWrite=%d ZFunc=%d",
+	Logger::Log("%s %04d VS=%s PS=%s Geo=%s skin=%d pin=%d cweIn=%d dist=%.1f ZEnable=%d ZWrite=%d ZFunc=%d",
 		Tag, Index,
 		VertexShader && VertexShader->ShaderName ? VertexShader->ShaderName : "-",
 		PixelShader && PixelShader->ShaderName ? PixelShader->ShaderName : "-",
 		Geometry && Geometry->m_pcName ? Geometry->m_pcName : "-",
+		VertexShader && VertexShader->isSkin ? 1 : 0,
 		IsSkyShader(VertexShader) ? 1 : 0,
 		RenderState->GetRenderState(D3DRS_COLORWRITEENABLE),
 		Dist,
 		RenderState->GetRenderState(D3DRS_ZENABLE),
 		RenderState->GetRenderState(D3DRS_ZWRITEENABLE),
 		RenderState->GetRenderState(D3DRS_ZFUNC));
+
+}
+
+// Shadows the shell once per frame, at whichever comes first: its first near-water draw (so the water
+// refracts the shadowed shell), its first sorted blended list, or its end. Mist and particles write no
+// depth, so an apply after them would darken them by the shadows on whatever lies behind.
+static void ApplyShellShadows(const char* When) {
+
+	if (ShellShadowsApplied) return;
+	ShellShadowsApplied = true;
+	if (TheSettingManager->SettingsMain.Develop.NearShellDebug) Logger::Log("[ShellDraw] ---- shell shadow apply (%s, after %d draws) ----", When, ShellDrawLogCount);
+	TheShaderManager->RenderShadowsMidScene(true);
 
 }
 
@@ -1326,10 +1351,33 @@ void GrassInstanceHook::TrackSetupGrassInstances(NiGeometry* Geometry, void* Gra
 
 }
 
+/// BSShaderAccumulator's back-to-front sorted-list draw: thiscall, no arguments. Its only callers are in
+/// FinishAccumulating (0x7AE070), after the opaque pass groups, grass and water, once per sorted list.
+/// Alpha-blended geometry lands in those lists (RegisterObject 0x7AD270), mist and particles included.
+static const UInt32 kRenderSortedList = 0x007ACF40;
+
+class AccumulatorHook {
+public:
+	void TrackRenderSortedList();
+};
+
+void (__thiscall AccumulatorHook::* RenderSortedList)();
+void (__thiscall AccumulatorHook::* TrackRenderSortedListPtr)();
+void AccumulatorHook::TrackRenderSortedList() {
+
+	WaterReflectionPlane::EndQuery();
+	TheShaderManager->RenderBeforeSortedAlpha();
+	if (RenderManager::CurrentPass == RenderManager::PassNear) ApplyShellShadows("first sorted list");
+	(this->*RenderSortedList)();
+
+}
+
 UInt32 (__thiscall RenderHook::* SetupShaderPrograms)(NiGeometry*, NiSkinInstance*, NiSkinPartition::Partition*, NiGeometryBufferData*, NiPropertyState*, NiDynamicEffectState*, NiTransform*, UInt32);
 UInt32 (__thiscall RenderHook::* TrackSetupShaderPrograms)(NiGeometry*, NiSkinInstance*, NiSkinPartition::Partition*, NiGeometryBufferData*, NiPropertyState*, NiDynamicEffectState*, NiTransform*, UInt32);
 UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance* SkinInstance, NiSkinPartition::Partition* SkinPartition, NiGeometryBufferData* GeometryBufferData, NiPropertyState* PropertyState, NiDynamicEffectState* EffectState, NiTransform* WorldTransform, UInt32 WorldBound) {
 
+	// The previous draw has been issued; close its water query before anything below can draw.
+	WaterReflectionPlane::EndQuery();
 	FrameProfiler::Scope HookScope(FrameProfiler::Buck_ShaderHook);
 	FrameProfiler::Count(FrameProfiler::Cnt_Draws);
 	if (FrameProfiler::Active) {
@@ -1353,17 +1401,20 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 	NiD3DPass* Pass = ((NiD3DShader*)this)->CurrentPass;
 	NiD3DVertexShaderEx* VertexShader = (NiD3DVertexShaderEx*)Pass->VertexShader;
 	NiD3DPixelShaderEx* PixelShader = (NiD3DPixelShaderEx*)Pass->PixelShader;
+	const BarkShader* Bark = VertexShader && PixelShader ? BarkParallax::ForDraw(VertexShader, PixelShader) : NULL;
 	NiNode* RenderWindowRootNode = *RenderWindowNode;
 
 	// StampPassProjection is inert outside the two shell passes, where projMatrix
 	// belongs to whoever set it up.
-	RenderManager::StampPassProjection(Proj);
+	NiProperty* ZBuffer = PropertyState ? PropertyState->prop[NiProperty::kType_ZBuffer] : NULL;
+	bool DepthTested = !ZBuffer || (*(UInt16*)((UInt8*)ZBuffer + 0x18) & 1);
+	RenderManager::StampPassProjection(Proj, DepthTested);
 	if (RenderManager::CurrentPass == RenderManager::PassNear) {
 
 		// Only draws that can write depth hold the post-shell flatten gate open. An
 		// upper bound: a counted draw may still be depth-rejected.
 		if (!IsSkyShader(VertexShader)) RenderManager::ShellDraws++;
-		if (TheSettingManager->SettingsMain.Develop.NearShellDebug && ShellDrawLogCount < 64)
+		if (TheSettingManager->SettingsMain.Develop.NearShellDebug && ShellDrawLogCount < 128)
 			LogShellPassDraw("[ShellDraw]", ++ShellDrawLogCount, Geometry, WorldTransform, VertexShader, PixelShader, RenderState);
 	}
 	else if (RenderManager::CurrentPass == RenderManager::PassFar) {
@@ -1380,10 +1431,11 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		if (GrassOrderCapture) { // [GrassOrderDbg]
 			void* Ra = _ReturnAddress();
 			GrassOrderSeq++;
-			Logger::Log("[GrassOrderDbg] %04d ra=%08X pw=%d VS=%s PS=%s Geo=%s pos=(%.0f %.0f %.0f) s=%.1f", GrassOrderSeq, (UInt32)Ra,
+			Logger::Log("[GrassOrderDbg] %04d ra=%08X pw=%d VS=%s PS=%s%s%s Geo=%s pos=(%.0f %.0f %.0f) s=%.1f", GrassOrderSeq, (UInt32)Ra,
 				TheShaderManager->PreWaterDepthBufferFilled ? 1 : 0,
 				VertexShader->ShaderName ? VertexShader->ShaderName : "-",
 				PixelShader->ShaderName ? PixelShader->ShaderName : "-",
+				Bark ? ">" : "", Bark ? Bark->Name : "",
 				Geometry && Geometry->m_pcName ? Geometry->m_pcName : "-",
 				WorldTransform ? WorldTransform->pos.x : 0.0f,
 				WorldTransform ? WorldTransform->pos.y : 0.0f,
@@ -1426,18 +1478,18 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 #if defined(OBLIVION)
 		// Every flagged draw uploads, so a wet value never carries over to the next draw.
-		if (PixelShader->ShaderProg && PixelShader->isWetActor) {
+		if (!Bark && PixelShader->ShaderProg && PixelShader->isWetActor) {
 			TheShaderManager->ShaderConst.WetActor.Geometry.x = GetDrawWetness(Geometry);
 			TheShaderManager->ShaderConst.WetActor.Geometry.y = (VertexShader->hasNewHalfVector && VertexShader->ShaderProg) ? 0.0f : 1.0f;
 		}
 #endif
-		if (PixelShader->ShaderProg && PixelShader->isSkin) { //TODO this condition isnt quite right for all tree situations but it just so happens to work
+		if (!Bark && PixelShader->ShaderProg && PixelShader->isSkin) { //TODO this condition isnt quite right for all tree situations but it just so happens to work
 			TheShaderManager->ShaderConst.Geometry.Toggles.x = VertexShader->isSkin ? 1.0f : 0.0f;
 			TheShaderManager->ShaderConst.Geometry.Toggles.y = VertexShader->isTree ? 1.0f : 0.0f;
 			PixelShader->ShaderProg->SetPerGeomCT();
 		}
 #if defined(OBLIVION)
-		else if (PixelShader->ShaderProg && PixelShader->isWetActor) {
+		else if (!Bark && PixelShader->ShaderProg && PixelShader->isWetActor) {
 			PixelShader->ShaderProg->SetPerGeomCT();
 		}
 #endif
@@ -1448,14 +1500,17 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 
 #if defined(OBLIVION)
 		// POM shadow side channel: RT1 only under a depth-writing, unblended first pass of the
-		// main scene, or a blended land layer when the target supports blending. Actor base passes
-		// share it for their smooth normal, on actor geometry only. Must precede the mid-scene apply.
+		// main scene (far pass or near shell), or a blended land layer when the target supports blending.
+		// Actor base passes share it for their smooth normal, on actor geometry only. Must precede the
+		// mid-scene apply; the shell overwrites it where its geometry covers the far pass.
 		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
+		bool SceneSideChannel = TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear;
 		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
-		TheShaderManager->BindPOMDepth(TheShaderManager->InMainScenePass && PixelShader->ShaderProg &&
+		bool WritesSideChannel = Bark ? Bark->WritesRelief && OpaqueFirstPass : PixelShader->ShaderProg &&
 			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
-			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry))));
+			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry)));
+		TheShaderManager->BindPOMDepth(SceneSideChannel && WritesSideChannel);
 #endif
 
 		// Apply shadows at the main pass's first near-water draw: every receiver is
@@ -1475,16 +1530,18 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		if (FrameProfiler::ShaderDetail) {
 			unsigned int Flags = (VertexShader->isSkin ? FrameProfiler::Seg_Actor : 0) | (VertexShader->isTree ? FrameProfiler::Seg_Tree : 0) |
 				(VertexShader->isGrass ? FrameProfiler::Seg_Grass : 0) | (PixelShader->isNearWater ? FrameProfiler::Seg_NearWater : 0) |
-				(PixelShader->ShaderProg ? FrameProfiler::Seg_OurPS : 0) | (VertexShader->ShaderProg ? FrameProfiler::Seg_OurVS : 0);
-			FrameProfiler::GpuShaderSegment(PixelShader, PixelShader->ShaderName, VertexShader->ShaderName, Flags);
+				(Bark || PixelShader->ShaderProg ? FrameProfiler::Seg_OurPS : 0) | (VertexShader->ShaderProg ? FrameProfiler::Seg_OurVS : 0);
+			FrameProfiler::GpuShaderSegment(Bark ? (const void*)Bark : PixelShader, Bark ? Bark->Name : PixelShader->ShaderName, VertexShader->ShaderName, Flags);
 		}
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear && !ShellNearWaterPrepDone && PixelShader->isNearWater) {
 			ShellNearWaterPrepDone = true;
+			ApplyShellShadows("first near water");
 			PrepareShellNearWater();
 		}
 
-		if (PixelShader->ShaderProg && TheRenderManager->renderState->GetPixelShader() != PixelShader->ShaderHandle) PixelShader->ShaderProg->SetCT();
+		ShaderRecord* PixelProg = Bark ? Bark->Prog : PixelShader->ShaderProg;
+		if (PixelProg && TheRenderManager->renderState->GetPixelShader() != (Bark ? Bark->Handle : PixelShader->ShaderHandle)) PixelProg->SetCT();
 
 		if (RenderManager::CurrentPass == RenderManager::PassNear) BindShellWaterPreWaterDepth(PixelShader);
 
@@ -1517,9 +1574,16 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 	{
 		FrameProfiler::Scope EngineScope(FrameProfiler::Buck_HookEngine);
 		LONGLONG EngineStart = CensusSlot >= 0 ? FrameProfiler::QpcNow() : 0;
+		// The engine binds the pass's handle inside this call; other objects share the shader, so put it back.
+		IDirect3DPixelShader9* StockHandle = Bark ? PixelShader->ShaderHandle : NULL;
+		if (Bark) PixelShader->ShaderHandle = Bark->Handle;
 		result = (this->*SetupShaderPrograms)(Geometry, SkinInstance, SkinPartition, GeometryBufferData, PropertyState, EffectState, WorldTransform, WorldBound);
+		if (Bark) PixelShader->ShaderHandle = StockHandle;
 		if (CensusSlot >= 0) DrawStats::AddEngineTicks(CensusSlot, FrameProfiler::QpcNow() - EngineStart);
 	}
+	if (PixelShader && PixelShader->isWaterSurface && WorldTransform && !*kIsRenderingReflectionPass &&
+		(TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear))
+		WaterReflectionPlane::OnWaterDraw(WorldTransform->pos.z);
 
 	return result;
 }
@@ -1597,6 +1661,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	if (MainScenePass) {
 		TheShaderManager->InMainScenePass = true;
 		TheShaderManager->PreWaterDepthBufferFilled = false;
+		TheShaderManager->SortedAlphaReached = false;
+		TheShaderManager->AOMidSceneApplied = false;
 		TheShaderManager->ClearPOMDepth();
 		if (ActorDrawCapture) FinishActorDrawCapture();
 		if (TheSettingManager->SettingsMain.Develop.LogShaders && TheKeyboardManager->OnKeyDown(TheSettingManager->SettingsMain.Develop.LogShaders)) { // [GrassOrderDbg]
@@ -1613,14 +1679,18 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	if (MainScenePass) FrameProfiler::GpuBegin(FrameProfiler::Gpu_MainPass);
 	if (MainScenePass) {
 		BeginOcclusionCull();
+		WaterReflectionPlane::BeginFrame();
 		{
 			FrameProfiler::Scope FarScope(FrameProfiler::Buck_PassFar);
 			RenderObject(Camera, Object, CullingProcess, VisibleArray);
+			WaterReflectionPlane::EndQuery();
 		}
 		EndOcclusionCull();
 	}
-	else
+	else {
 		RenderObject(Camera, Object, CullingProcess, VisibleArray);
+		WaterReflectionPlane::EndQuery();
+	}
 	if (MainScenePass) FrameProfiler::GpuEnd(FrameProfiler::Gpu_MainPass);
 	// Clear before the shell renders: this disarms the mid-scene shadow trigger and
 	// SetCT's depth resolve for the rest of the frame (shell, first-person and
@@ -1633,8 +1703,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 	}
 	if (MainScenePass) {
 		if (!TheShaderManager->PreWaterDepthBufferFilled) {
-			// No near-water draw this frame (common in interiors): resolve the receiver
-			// depth and apply shadows now, at the end of the main scene render.
+			// Neither a near-water draw nor the sorted lists (RenderBeforeSortedAlpha) fired
+			// the apply: resolve the receiver depth and apply shadows now.
 			TheRenderManager->ResolvePreWaterDepthBuffer();
 			TheShaderManager->RenderShadowsMidScene();
 			TheShaderManager->PreWaterDepthBufferFilled = true;
@@ -1652,17 +1722,20 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 			// NearShellDebug 2 skips the shell, leaving a hole that shows what it holds.
 			if (Debug != 2) {
 				// Armed here, not at far-pass entry, so it only arms for a shell that runs.
-				ShellNearWaterPrepDone = false;
+				ShellNearWaterPrepDone = ShellShadowsApplied = false;
 				RenderManager::ApplyPass(RenderManager::PassNear);
-				// Clear to one ULP below 1.0 so z == w sky shaders fail LESSEQUAL instead of
-				// painting over the far pass; the shell loses only ~0.00001 units of depth.
+				// Clear to the shell's depth just past M: it ends the shell there, and z == w sky
+				// shaders fail LESSEQUAL instead of painting over the far pass.
 				// The engine's Clear() cannot set the value, hence the device call.
-				TheRenderManager->device->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, RenderManager::ShellClearDepth, 0);
+				TheRenderManager->device->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, RenderManager::ShellDepth.ClearDepth, 0);
 				FrameProfiler::GpuBegin(FrameProfiler::Gpu_Shell);
 				{
 					FrameProfiler::Scope ShellScope(FrameProfiler::Buck_PassShell);
 					RenderObject(Camera, Object, CullingProcess, VisibleArray);
+					WaterReflectionPlane::EndQuery();
 				}
+				TheShaderManager->BindPOMDepth(false);
+				ApplyShellShadows("end of the shell");
 				FrameProfiler::GpuEnd(FrameProfiler::Gpu_Shell);
 				RestoreShellWaterDepthSamplers();
 				// Flatten only after the last shell draw, since shell water reads the untouched
@@ -1673,8 +1746,8 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 			RenderManager::ApplyPass(RenderManager::PassFull);
 
 			if (Debug) {
-				Logger::Log("[NearShell] n=%.3f M=%.3f F=%.1f shellDraws=%d skipShell=%d",
-					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::RealFar,
+				Logger::Log("[NearShell] n=%.4f M=%.3f shellFar=%.4f F=%.1f shellDraws=%d skipShell=%d",
+					RenderManager::RealNear, RenderManager::ShellBoundary, RenderManager::ShellDepth.Far, RenderManager::RealFar,
 					RenderManager::ShellDraws, Debug == 2 ? 1 : 0);
 			}
 		}
@@ -1686,6 +1759,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 		TheRenderManager->Clear(NULL, NiRenderer::kClear_ZBUFFER);
 		FrameProfiler::GpuScope FirstPersonGpu(FrameProfiler::Gpu_FirstPerson);
 		RenderObject(Camera, Object, CullingProcess, VisibleArray);
+		WaterReflectionPlane::EndQuery();
 	}
 
 }
@@ -1845,13 +1919,13 @@ void __cdecl TrackProcessImageSpaceShaders(NiDX9Renderer* Renderer, BSRenderedTe
 	if (TheRenderManager->BackBuffer) TheRenderManager->defaultRTGroup->RenderTargets[0]->data->Surface = TheRenderManager->BackBuffer;
 	if ((!RenderedTexture2 || MenuRenderedTexture) && TheRenderManager->currentRTGroup) {
 		IDirect3DDevice9* Device = TheRenderManager->device;
-		if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr) {
-			TheShaderManager->RenderEffectsPreHdr(RenderedTexture1->RenderedTexture->buffer->data->Surface);
+		if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap) {
+			TheShaderManager->RenderEffectsBeforeTonemap(RenderedTexture1->RenderedTexture->buffer->data->Surface);
 			ProcessImageSpaceShaders(Renderer, RenderedTexture1, RenderedTexture2);
 		}
 		else {
 			ProcessImageSpaceShaders(Renderer, RenderedTexture1, RenderedTexture2);
-			TheShaderManager->RenderEffectsPostHdr(TheRenderManager->currentRTGroup->RenderTargets[0]->data->Surface);
+			TheShaderManager->RenderEffectsAfterTonemap(TheRenderManager->currentRTGroup->RenderTargets[0]->data->Surface);
 		}
 	}
 	else if (TheRenderManager->IsSaveGameScreenShot) {
@@ -2001,6 +2075,8 @@ void CreateRenderHook() {
 	TrackSetSamplerState					= &RenderHook::TrackSetSamplerState;
 	*((int*)&SetupGrassInstances)			= kSetupGrassInstances;
 	TrackSetupGrassInstancesPtr				= &GrassInstanceHook::TrackSetupGrassInstances;
+	*((int*)&RenderSortedList)				= kRenderSortedList;
+	TrackRenderSortedListPtr				= &AccumulatorHook::TrackRenderSortedList;
 #elif defined(SKYRIM)
 	*((int*)&SetupRenderingPass)			= 0x00CC4E80;
 	TrackSetupRenderingPass					= &RenderHook::TrackSetupRenderingPass;
@@ -2032,6 +2108,7 @@ void CreateRenderHook() {
 	//DetourAttach(&(PVOID&)SetShaderPackage,						  &TrackSetShaderPackage);
 	DetourAttach(&(PVOID&)RenderObject,							  &TrackRenderObject);
 	DetourAttach(&(PVOID&)SetupGrassInstances,			*((PVOID*)&TrackSetupGrassInstancesPtr));
+	DetourAttach(&(PVOID&)RenderSortedList,				*((PVOID*)&TrackRenderSortedListPtr));
 #elif defined(SKYRIM)
 	DetourAttach(&(PVOID&)SetupRenderingPass,			*((PVOID*)&TrackSetupRenderingPass));
 	DetourAttach(&(PVOID&)RenderWorldSceneGraph,		*((PVOID*)&TrackRenderWorldSceneGraph));
@@ -2052,6 +2129,7 @@ void CreateRenderHook() {
 	SafeWrite8(0x008751C0, 0); // Stops to clear the depth buffer when rendering the 1st person node
 #elif defined(OBLIVION)
 	SafeWrite32(0x0049BFAF, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // Constructor
+	WriteRelCall(0x0049BFE8, (UInt32)&WaterReflectionPlane::TrackNearWaterCellLookup); // Reflection pass near-water cell lookup
 	SafeWrite32(0x007C1045, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C104F, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C10F9, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface

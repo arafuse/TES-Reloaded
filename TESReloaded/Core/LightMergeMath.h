@@ -13,13 +13,15 @@ namespace LightMergeMath {
 
 	/// Tuning, from the [LightMerge] INI section.
 	struct Params {
-		float JoinDistance, LeaveDistance, FadeTime, BrightnessExponent, ColorTolerance, RadiusTolerance;
+		float JoinDistance, LeaveDistance, FadeTime, BrightnessExponent, ColorTolerance, RadiusRatio;
 	};
 
 	/// Params made safe to cluster with: LeaveDistance below JoinDistance would make a member between
-	/// the two flip its target every frame, so Leave is raised to Join.
+	/// the two flip its target every frame, so Leave is raised to Join. A RadiusRatio below 1 would
+	/// match nothing, so it is raised to 1 (equal radii).
 	inline Params Sanitize(Params P) {
 		if (P.LeaveDistance < P.JoinDistance) P.LeaveDistance = P.JoinDistance;
+		if (P.RadiusRatio < 1.0f) P.RadiusRatio = 1.0f;
 		return P;
 	}
 
@@ -43,7 +45,8 @@ namespace LightMergeMath {
 
 	/// What to do with one light this frame. ColorScale multiplies its diffuse color; a leader's Pos
 	/// and Radius replace its own; a Hidden follower is fully absorbed and may be removed from the
-	/// engine's light assignment.
+	/// engine's light assignment. Shift is how much of a leader's Radius comes from the members
+	/// standing apart (0 for any other light).
 	struct LightOutput {
 		const void* Key;
 		Role        Role;
@@ -51,6 +54,7 @@ namespace LightMergeMath {
 		float       ColorScale;
 		float       Pos[3];
 		float       Radius;
+		float       Shift;
 		bool        Hidden;
 		const void* LeaderKey;
 	};
@@ -60,16 +64,33 @@ namespace LightMergeMath {
 		return std::sqrt(X * X + Y * Y + Z * Z);
 	}
 
-	/// True when two lights are the same light for merging: every color channel and the radius within tolerance.
-	inline bool Matches(const LightInput& A, const LightInput& B, const Params& P) {
-		for (int i = 0; i < 3; i++)
-			if (std::fabs(A.Color[i] - B.Color[i]) > P.ColorTolerance) return false;
-		return std::fabs(A.Radius - B.Radius) <= P.RadiusTolerance;
+	/// True when lights whose radii span Min to Max may share a group. A light without a radius never may.
+	inline bool RadiiFit(float Min, float Max, float Ratio) {
+		return Min > 0.0f && Max <= Min * Ratio;
 	}
 
-	/// The leader's brightness factor: (1 + sum of follower weights)^Exponent.
-	inline float LeaderScale(float FollowerWeightSum, float Exponent) {
-		return std::pow(1.0f + FollowerWeightSum, Exponent);
+	/// True when every color channel of two lights is within the tolerance.
+	inline bool SameColor(const LightInput& A, const LightInput& B, const Params& P) {
+		for (int i = 0; i < 3; i++)
+			if (std::fabs(A.Color[i] - B.Color[i]) > P.ColorTolerance) return false;
+		return true;
+	}
+
+	/// True when two lights may merge with each other: the same color, and radii within the ratio.
+	inline bool Matches(const LightInput& A, const LightInput& B, const Params& P) {
+		return SameColor(A, B, P) && RadiiFit(std::fmin(A.Radius, B.Radius), std::fmax(A.Radius, B.Radius), P.RadiusRatio);
+	}
+
+	/// A light's share of a group reaching GroupRadius: the ratio of the ground areas they cover, so
+	/// a small torch adds little to a lantern. Above 1 for a large light still fading in.
+	inline float Contribution(float Radius, float GroupRadius) {
+		float Ratio = Radius / GroupRadius;
+		return Ratio * Ratio;
+	}
+
+	/// The leader's brightness factor: (sum of the members' contributions)^Exponent.
+	inline float LeaderScale(float ContributionSum, float Exponent) {
+		return std::pow(ContributionSum, Exponent);
 	}
 
 	/// True when merge state must start over: the first frame, a different worldspace or interior
@@ -158,11 +179,15 @@ namespace LightMergeMath {
 	public:
 		void Reset() { Clusters.clear(); Outputs_.clear(); }
 
-		/// Snap = true sets every weight to its target (load, cell change, FadeTime <= 0).
+		/// Snap = true sets every weight to its target (load, cell change, FadeTime <= 0). A light
+		/// without a radius counts as gone, since the group values divide by it.
 		void Update(const LightInput* Lights, int Count, const Params& P, float DeltaSeconds, bool Snap) {
 			Index.clear();
-			for (int i = 0; i < Count; i++) Index[Lights[i].Key] = i;
 			Assigned.assign(Count, 0);
+			for (int i = 0; i < Count; i++) {
+				if (Lights[i].Radius > 0.0f) Index[Lights[i].Key] = i;
+				else Assigned[i] = 1;
+			}
 
 			UpdateExistingClusters(Lights, P);
 			JoinExistingClusters(Lights, Count, P);
@@ -193,6 +218,19 @@ namespace LightMergeMath {
 			return It == Index.end() ? -1 : It->second;
 		}
 
+		/// True when the candidate's radius fits every member that is not fading out, not just the leader.
+		bool FitsGroup(const Cluster& C, const LightInput* Lights, const LightInput& Candidate, const Params& P) const {
+			float LeaderRadius = Lights[Find(C.Leader)].Radius;
+			float Min = std::fmin(Candidate.Radius, LeaderRadius), Max = std::fmax(Candidate.Radius, LeaderRadius);
+			for (const Member& M : C.Followers) {
+				if (M.Target <= 0.0f) continue;
+				float Radius = Lights[Find(M.Key)].Radius;
+				Min = std::fmin(Min, Radius);
+				Max = std::fmax(Max, Radius);
+			}
+			return RadiiFit(Min, Max, P.RadiusRatio);
+		}
+
 		void UpdateExistingClusters(const LightInput* Lights, const Params& P) {
 			for (size_t c = 0; c < Clusters.size(); ) {
 				Cluster& C = Clusters[c];
@@ -220,7 +258,7 @@ namespace LightMergeMath {
 					float Dist = Distance(L.Pos, C.Centroid);
 					if (C.Dissolving || !Valid) M.Target = 0.0f;
 					else if (M.Target > 0.0f) M.Target = Dist <= P.LeaveDistance ? 1.0f : 0.0f;
-					else M.Target = Dist <= P.JoinDistance ? 1.0f : 0.0f;
+					else M.Target = Dist <= P.JoinDistance && FitsGroup(C, Lights, L, P) ? 1.0f : 0.0f;
 				}
 				c++;
 			}
@@ -257,7 +295,7 @@ namespace LightMergeMath {
 				Cluster* Best = nullptr;
 				float BestDist = P.JoinDistance;
 				for (Cluster& C : Clusters) {
-					if (C.Dissolving || !Matches(Lights[Find(C.Leader)], Lights[i], P)) continue;
+					if (C.Dissolving || !SameColor(Lights[Find(C.Leader)], Lights[i], P) || !FitsGroup(C, Lights, Lights[i], P)) continue;
 					float Dist = Distance(Lights[i].Pos, C.Centroid);
 					if (Dist <= BestDist) { BestDist = Dist; Best = &C; }
 				}
@@ -272,15 +310,26 @@ namespace LightMergeMath {
 			for (int i = 0; i < Count; i++) {
 				if (Assigned[i] || !Lights[i].Eligible) continue;
 				Group.assign(1, i);
+				float Min = Lights[i].Radius, Max = Lights[i].Radius;
 				for (int j = 0; j < Count; j++) {
-					if (j == i || Assigned[j] || !Lights[j].Eligible || !Matches(Lights[i], Lights[j], P)) continue;
-					if (Distance(Lights[i].Pos, Lights[j].Pos) <= P.JoinDistance) Group.push_back(j);
+					if (j == i || Assigned[j] || !Lights[j].Eligible || !SameColor(Lights[i], Lights[j], P)) continue;
+					if (Distance(Lights[i].Pos, Lights[j].Pos) > P.JoinDistance) continue;
+					float NewMin = std::fmin(Min, Lights[j].Radius), NewMax = std::fmax(Max, Lights[j].Radius);
+					if (!RadiiFit(NewMin, NewMax, P.RadiusRatio)) continue;
+					Min = NewMin;
+					Max = NewMax;
+					Group.push_back(j);
 				}
 				if (Group.size() < 2) continue;
 				std::sort(Group.begin(), Group.end());
 				float Center[3] = { 0.0f, 0.0f, 0.0f };
-				for (int g : Group)
-					for (int k = 0; k < 3; k++) Center[k] += Lights[g].Pos[k] / (float)Group.size();
+				float ShareSum = 0.0f;
+				for (int g : Group) {
+					float Share = Contribution(Lights[g].Radius, Lights[i].Radius);
+					for (int k = 0; k < 3; k++) Center[k] += Share * Lights[g].Pos[k];
+					ShareSum += Share;
+				}
+				for (int k = 0; k < 3; k++) Center[k] /= ShareSum;
 				int Leader = Group[0];
 				float LeaderDist = Distance(Lights[Leader].Pos, Center);
 				for (int g : Group) {
@@ -324,23 +373,32 @@ namespace LightMergeMath {
 				O.ColorScale = 1.0f;
 				for (int k = 0; k < 3; k++) O.Pos[k] = Lights[i].Pos[k];
 				O.Radius = Lights[i].Radius;
+				O.Shift = 0.0f;
 				O.Hidden = false;
 				O.LeaderKey = nullptr;
 			}
 			for (Cluster& C : Clusters) {
 				const LightInput& Leader = Lights[Find(C.Leader)];
-				float Sum[3] = { Leader.Pos[0], Leader.Pos[1], Leader.Pos[2] };
-				float WeightSum = 0.0f;
+				float GroupRadius = Leader.Radius;
+				for (const Member& M : C.Followers)
+					GroupRadius = std::fmax(GroupRadius, Leader.Radius + M.Weight * (Lights[Find(M.Key)].Radius - Leader.Radius));
+				float ShareSum = Contribution(Leader.Radius, GroupRadius);
+				float Sum[3];
+				for (int k = 0; k < 3; k++) Sum[k] = ShareSum * Leader.Pos[k];
 				for (const Member& M : C.Followers) {
 					const LightInput& L = Lights[Find(M.Key)];
-					for (int k = 0; k < 3; k++) Sum[k] += M.Weight * L.Pos[k];
-					WeightSum += M.Weight;
+					float Share = M.Weight * Contribution(L.Radius, GroupRadius);
+					for (int k = 0; k < 3; k++) Sum[k] += Share * L.Pos[k];
+					ShareSum += Share;
 				}
-				for (int k = 0; k < 3; k++) C.Centroid[k] = Sum[k] / (1.0f + WeightSum);
-				float Reach = Distance(Leader.Pos, C.Centroid);
+				for (int k = 0; k < 3; k++) C.Centroid[k] = Sum[k] / ShareSum;
+				float Shift = Distance(Leader.Pos, C.Centroid);
+				float Reach = Leader.Radius + Shift;
 				for (const Member& M : C.Followers) {
 					int i = Find(M.Key);
-					Reach = std::fmax(Reach, M.Weight * Distance(Lights[i].Pos, C.Centroid));
+					float Dist = Distance(Lights[i].Pos, C.Centroid);
+					Shift = std::fmax(Shift, M.Weight * Dist);
+					Reach = std::fmax(Reach, Leader.Radius + M.Weight * (Lights[i].Radius + Dist - Leader.Radius));
 					LightOutput& O = Outputs_[i];
 					O.Role = Role_Follower;
 					O.Weight = M.Weight;
@@ -350,12 +408,41 @@ namespace LightMergeMath {
 				}
 				LightOutput& O = Outputs_[Find(C.Leader)];
 				O.Role = Role_Leader;
-				O.ColorScale = LeaderScale(WeightSum, P.BrightnessExponent);
+				O.ColorScale = LeaderScale(ShareSum, P.BrightnessExponent);
 				for (int k = 0; k < 3; k++) O.Pos[k] = C.Centroid[k];
-				O.Radius = Leader.Radius + Reach;
+				O.Radius = Reach;
+				O.Shift = Shift;
 				O.LeaderKey = C.Leader;
 			}
 		}
 	};
+
+	/// How the radius and color rules shaped one frame's clusters, for the debug log.
+	struct MergeCounts {
+		int Mixed;         // followers whose radius differs from their leader's by more than a unit
+		int ColorSplit;    // solo lights kept out of a neighbour's cluster by color alone
+	};
+
+	/// Counts over the inputs of a Clusterer::Update and its Outputs.
+	inline MergeCounts CountMerges(const LightInput* Lights, int Count, const std::vector<LightOutput>& Outputs, const Params& P) {
+		MergeCounts N = { 0, 0 };
+		for (int i = 0; i < Count; i++) {
+			const LightInput& L = Lights[i];
+			if (Outputs[i].Role == Role_Follower) {
+				for (int j = 0; j < Count; j++)
+					if (Lights[j].Key == Outputs[i].LeaderKey && std::fabs(Lights[j].Radius - L.Radius) > 1.0f) N.Mixed++;
+			}
+			if (Outputs[i].Role != Role_Solo || !L.Eligible) continue;
+			for (int j = 0; j < Count; j++) {
+				const LightInput& Other = Lights[j];
+				if (j == i || !Other.Eligible || SameColor(L, Other, P)) continue;
+				if (Distance(L.Pos, Other.Pos) > P.JoinDistance) continue;
+				if (!RadiiFit(std::fmin(L.Radius, Other.Radius), std::fmax(L.Radius, Other.Radius), P.RadiusRatio)) continue;
+				N.ColorSplit++;
+				break;
+			}
+		}
+		return N;
+	}
 
 }

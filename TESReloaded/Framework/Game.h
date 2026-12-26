@@ -8163,6 +8163,16 @@ public:
 	
 	void				PurgeCells() { ThisCall(0x00442630, this, 1, 0); ThisCall(0x0043FC20, this, 0); }
 	float				GetWaterHeight(TESObjectREFR* Ref) { return Ref->parentCell->GetWaterHeight(); }
+	/// Terrain height at a world position. False when no loaded grid cell with land covers it; the engine
+	/// function would look an unloaded cell up through the data handler, so those are rejected first.
+	bool				GetTerrainHeight(float X, float Y, float& Height) {
+							int Size = (int)gridCellArray->size;
+							int CellX = (int)floorf(X / 4096.0f) - extXCoord + Size / 2;
+							int CellY = (int)floorf(Y / 4096.0f) - extYCoord + Size / 2;
+							if (CellX < 0 || CellY < 0 || CellX >= Size || CellY >= Size || !gridCellArray->GetCell(CellX, CellY)) return false;
+							float Position[3] = { X, Y, 0.0f };
+							return (UInt8)ThisCall(0x00440590, this, Position, &Height) != 0;
+						}
 
 	GridDistantArray*	gridDistantArray;		// 04
 	GridCellArray*		gridCellArray;			// 08

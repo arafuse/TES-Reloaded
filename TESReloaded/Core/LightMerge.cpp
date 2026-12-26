@@ -54,7 +54,7 @@ namespace {
 		int   Override;
 		bool  Leader;
 		bool  Hidden;
-		float Reach;
+		float Shift;
 	};
 
 	FrameCost      gFrame = {};
@@ -89,6 +89,7 @@ namespace {
 	thread_local LightLevelProbe tProbe;
 	unsigned gLevelFixes = 0;
 	unsigned       gClusters = 0, gMembers = 0, gHidden = 0;
+	LightMergeMath::MergeCounts gCounts = {};
 
 	LightMergeMath::Clusterer                           gClusterer;
 	std::vector<LightMergeMath::LightInput>             gInputs;
@@ -369,7 +370,7 @@ namespace {
 
 	LightMergeMath::Params CurrentParams() {
 		const SettingsMainStruct::LightMergeStruct& S = TheSettingManager->SettingsMain.LightMerge;
-		LightMergeMath::Params P = { S.JoinDistance, S.LeaveDistance, S.FadeTime, S.BrightnessExponent, S.ColorTolerance, S.RadiusTolerance };
+		LightMergeMath::Params P = { S.JoinDistance, S.LeaveDistance, S.FadeTime, S.BrightnessExponent, S.ColorTolerance, S.RadiusRatio };
 		return LightMergeMath::Sanitize(P);
 	}
 
@@ -408,7 +409,7 @@ namespace {
 			NiPointLight* Light = gInputScene[i]->sourceLight;
 			bool Leader = O.Role == LightMergeMath::Role_Leader;
 			Override Saved = { gInputScene[i], Light, Light->Diff, Light->Spec.r, Light->m_worldTransform.pos, Leader };
-			MergeState State = { (int)gOverrides.size(), Leader, O.Hidden, Leader ? O.Radius - gInputs[i].Radius : 0.0f };
+			MergeState State = { (int)gOverrides.size(), Leader, O.Hidden, O.Shift };
 			gOverrides.push_back(Saved);
 			gStates[Light] = State;
 			Light->Diff.r *= O.ColorScale;
@@ -475,11 +476,20 @@ namespace {
 		gAutoSampling = SampleProfiler::IsRunning();
 	}
 
+	/// Counts this frame's mixed-radius and colour-split lights and logs them when either changes,
+	/// so play outside the debug window records them too.
+	void UpdateMergeCounts(const LightMergeMath::Params& P) {
+		LightMergeMath::MergeCounts N = LightMergeMath::CountMerges(gInputs.data(), (int)gInputs.size(), gClusterer.Outputs(), P);
+		if (N.Mixed != gCounts.Mixed || N.ColorSplit != gCounts.ColorSplit)
+			Logger::Log("[LightMerge] mixed %d, colour-split %d", N.Mixed, N.ColorSplit);
+		gCounts = N;
+	}
+
 	void LogDebugRow() {
 		const FrameCost& F = gFrame;
-		Logger::Log("[LightMerge] frame %3u  %7.2f ms | walks %3u %6.3f ms | process %u %6.3f ms | light culls %3u %6.3f ms | lights %u dyn %u vis %u geom %u | merged %u in %u, hidden %u | reach tests %u, refused %u | npc light fixes %u",
+		Logger::Log("[LightMerge] frame %3u  %7.2f ms | walks %3u %6.3f ms | process %u %6.3f ms | light culls %3u %6.3f ms | lights %u dyn %u vis %u geom %u | merged %u in %u, hidden %u, mixed %d, colour-split %d | reach tests %u, refused %u | npc light fixes %u",
 			gDebugFrameIndex, gFrameMs, F.Walks, F.WalkMs, F.ProcessCalls, F.ProcessMs, F.Culls, F.CullMs,
-			F.Stats.Lights, F.Stats.Dynamic, F.Stats.Visible, F.Stats.GeomPairs, gMembers, gClusters, gHidden, gAffectTests, gAffectRejects, gLevelFixes);
+			F.Stats.Lights, F.Stats.Dynamic, F.Stats.Visible, F.Stats.GeomPairs, gMembers, gClusters, gHidden, gCounts.Mixed, gCounts.ColorSplit, gAffectTests, gAffectRejects, gLevelFixes);
 	}
 }
 
@@ -539,7 +549,9 @@ namespace LightMerge {
 		CollectInputs(Node);
 		bool Snap = Discontinuity || LightMergeMath::IsSnapWindow(NowMs - gBreakMs, kSnapWindowMs);
 		float Delta = Snap ? 0.0f : (float)(gFrameMs / 1000.0);
-		gClusterer.Update(gInputs.data(), (int)gInputs.size(), CurrentParams(), Delta, Snap);
+		LightMergeMath::Params P = CurrentParams();
+		gClusterer.Update(gInputs.data(), (int)gInputs.size(), P, Delta, Snap);
+		if (TheSettingManager->SettingsMain.Develop.LightMergeDebug) UpdateMergeCounts(P);
 		ApplyMerge();
 	}
 
@@ -581,6 +593,11 @@ namespace LightMerge {
 
 	float ShadowReach(const NiPointLight* Light) {
 		auto It = gStates.find(Light);
-		return It == gStates.end() ? 0.0f : It->second.Reach;
+		return It == gStates.end() ? 0.0f : It->second.Shift;
+	}
+
+	float OwnRadius(const NiPointLight* Light) {
+		auto It = gStates.find(Light);
+		return It == gStates.end() ? Light->Spec.r : gOverrides[It->second.Override].Radius;
 	}
 }

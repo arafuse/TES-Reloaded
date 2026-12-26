@@ -73,6 +73,13 @@ stamp time, capped at 256 entries); a moving one is stamped every frame. A telep
 The separate view-culled `GrassCollisionSources` list (player + nearest NPCs) is read only by GrassCover
 (player slot) and TreeCover (non-empty check).
 
+**Terrain clearance.** A press is scaled by `ClearanceStrength(layer, feet z - terrain z)`, so actors on bridges,
+jumping or swimming do not bend the plants below. Full/none heights: tall 16/80, ground 12/32, shrub 48/160 units.
+Terrain is sampled once per stamp, at the actor's centre. Vertical movement counts as moving (no hold), or a jump
+on the spot would staircase. `Tes->GetTerrainHeight` wraps engine 0x440590 (thiscall `float* pos, float* out`,
+bool in `al`); outside the loaded grid the engine function falls through to a data-handler cell lookup (0x447740),
+so the wrapper rejects those points, and an unknown height counts as on the ground.
+
 **Trail clock.** The clock advances per rendered frame by the delta from `FrameRateManager::GetPerformance()`
 clamped to 0.1 s, so hitches and load screens do not age the trail; menus that keep rendering the world do.
 `GrassTrail::Reset()` (resets the map, the stamp cache and the clock bookkeeping) is called from the

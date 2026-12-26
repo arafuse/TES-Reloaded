@@ -9,14 +9,16 @@ metadata:
 `AmbientOcclusionTemporal.fx`. That effect is the legacy estimator with per-pixel, per-frame noise
 (IGN + an R2 offset of `frame % 64`, as in XeGTAO), accumulated over up to 32 frames in a ping-pong
 history, then put through the legacy blur and combine. `ShaderManager::RenderAmbientOcclusionTemporal`
-drives the `Compute` passes into its own targets; `Combine` runs through the effect chain. It is
-independent of the TAA effect.
+drives the `Compute` passes into its own targets. It normally runs mid-scene, before the
+alpha-blended draws, combining straight into the scene target; `Combine` runs through the effect chain
+only when the mid-scene path did not run ([[sorted-alpha-mid-scene]]). It is independent of the TAA effect.
+The cost figures below were measured in the chain, before the move.
 
 Verified in game (DXVK, 3072x1728):
 - **Reprojection:** TAA.fx's reprojection (`getWorldPos` × `TESR_PrevWorldViewProjectionTransform`)
   works without changes. `prevClip.w` is positive view depth, so relative-depth rejection works.
   While moving, ~89% of pixels pass every history check; only the depth test fails, at disocclusions.
-- **Effect orders:** accumulation saturates under both `RenderEffectsBeforeHdr` orders and both
+- **Effect orders:** accumulation saturates under both `RenderEffectsBeforeTonemap` orders and both
   `EffectChainPingPong` paths. Menu toggles, load doors and fast travel neither crash nor show stale AO.
 - **Cost:** `ProfileEffects = 1`, AO bucket ~0.665 ms temporal vs ~0.394 ms legacy; whole chain 1.72
   vs 1.51 ms. The effect profiler's "Effects" count reads +1 with temporal on, because it counts the
@@ -33,6 +35,6 @@ Debugging tools:
   the define in the `.hlsl` itself: with `CompileShaders = 1` the game recompiles from source at
   startup, which overwrites an fxc `/D` build.
 - Split-screen debug output read back from the OR screenshot ([[or-screenshot-dds-diagnostic]];
-  post-HDR captures are 8-bit BGRA, not FP16).
+  after-tonemap captures are 8-bit BGRA, not FP16).
 
 Related: [[effect-quad-uv-and-aspect-bugs]] (AO's focal length uses the integer-divided aspect).

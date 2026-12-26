@@ -44,9 +44,14 @@ float SpringWeight(float Age, float Recovery, float Springiness);
 /// Angular frequency of the spring for a springiness in [0, 1].
 float SpringOmega(float Springiness);
 
-/// An actor stamping the trail: world position, the radius it affects each layer to (0 skips that layer), and
-/// the seconds the press holds its full peak before springing back (0 for an actor stamped again next frame).
-struct Source { float X, Y, TallRadius, GroundRadius, ShrubRadius, Hold; };
+/// Press strength in [0, 1] of an actor whose feet are Clearance world units above the terrain the layer's
+/// plants grow on: 1 on or below the ground, 0 once the feet pass over that layer's plants.
+float ClearanceStrength(LayerId Layer, float Clearance);
+
+/// An actor stamping the trail: world position, the radius it affects each layer to (0 skips that layer),
+/// the seconds the press holds its full peak before springing back (0 for an actor stamped again next frame),
+/// and the height of its feet above the terrain, which weakens the press (see ClearanceStrength).
+struct Source { float X, Y, TallRadius, GroundRadius, ShrubRadius, Hold, Clearance; };
 /// Half-open rectangle of texture cells.
 struct Rect { int X0, Y0, X1, Y1; };
 /// World-space axis-aligned bounds.
@@ -114,7 +119,7 @@ private:
 	float AgeOf(uint16_t TimeValue) const;
 	uint16_t PressTime(float Hold) const;
 	float Weight(LayerId Id, uint16_t Peak, uint16_t TimeValue) const;
-	void StampLayer(LayerId Id, const Source& S, float Radius);
+	void StampLayer(LayerId Id, const Source& S, float Radius, float Strength);
 	bool InWindow(int CellX, int CellY) const;
 	int CellOf(float World) const;
 	const uint16_t* TexelAt(LayerId Id, float WorldX, float WorldY) const;

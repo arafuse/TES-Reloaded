@@ -11,7 +11,7 @@ static int Failures = 0;
 
 static const Params P = { 128.0f, 192.0f, 0.5f, 0.5f, 0.02f, 1.0f };
 
-static int KeyA, KeyB, KeyC, KeyD;
+static int KeyA, KeyB, KeyC, KeyD, KeyE;
 
 static LightInput Torch(const void* Key, float X, float Y = 0.0f, float Z = 0.0f) {
 	LightInput L = {};
@@ -65,18 +65,6 @@ static void ColorMismatchStaysSolo() {
 	CHECK_NEAR(Out(C, 1).ColorScale, 1.0, 1e-6);
 	CHECK_NEAR(Out(C, 1).Pos[0], 100.0, 1e-6);
 	CHECK_NEAR(Out(C, 1).Radius, 300.0, 1e-6);
-}
-
-static void MatchesWithinTolerance() {
-	LightInput A = Torch(&KeyA, 0), B = Torch(&KeyB, 0);
-	B.Color[1] = 0.61f;
-	B.Radius = 300.5f;
-	CHECK(Matches(A, B, P));
-	B.Radius = 302.0f;
-	CHECK(!Matches(A, B, P));
-	B.Radius = 300.0f;
-	B.Color[2] = 0.35f;
-	CHECK(!Matches(A, B, P));
 }
 
 static void IneligibleNeverJoins() {
@@ -188,9 +176,9 @@ static void LeaderWalksAwayDissolves() {
 }
 
 static void LeaderScaleExponent() {
-	CHECK_NEAR(LeaderScale(0.0f, 0.5f), 1.0, 1e-6);
-	CHECK_NEAR(LeaderScale(3.0f, 0.5f), 2.0, 1e-6);
-	CHECK_NEAR(LeaderScale(3.0f, 1.0f), 4.0, 1e-6);
+	CHECK_NEAR(LeaderScale(1.0f, 0.5f), 1.0, 1e-6);
+	CHECK_NEAR(LeaderScale(4.0f, 0.5f), 2.0, 1e-6);
+	CHECK_NEAR(LeaderScale(4.0f, 1.0f), 4.0, 1e-6);
 }
 
 static void LeaderVanishesKeepsGroup() {
@@ -285,11 +273,221 @@ static void TrueLightReachMatchesEngine() {
 	CHECK(ReachesSphere(L, Behind, 50.0f));
 }
 
+static const Params PMixed = { 128.0f, 192.0f, 0.5f, 0.5f, 0.02f, 2.0f };
+
+static LightInput Sized(const void* Key, float X, float Radius) {
+	LightInput L = Torch(Key, X);
+	L.Radius = Radius;
+	return L;
+}
+
+static void MixedPairValues() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 600) };
+	C.Update(L, 2, PMixed, 0.0f, true);
+	CHECK(Out(C, 1).Role == Role_Leader);
+	CHECK(Out(C, 0).Hidden);
+	CHECK_NEAR(Out(C, 1).ColorScale, 1.11803, 1e-4);
+	CHECK_NEAR(Out(C, 1).Pos[0], 80.0, 1e-3);
+	CHECK_NEAR(Out(C, 1).Radius, 620.0, 1e-3);
+	CHECK_NEAR(Out(C, 1).Shift, 80.0, 1e-3);
+	CHECK_NEAR(Out(C, 0).Shift, 0.0, 1e-6);
+}
+
+// The small light leads, then vanishes: a large one takes over with the same centre and reach.
+static void SmallLeaderThenPromotion() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, -100, 600), Sized(&KeyC, 100, 600) };
+	C.Update(L, 3, PMixed, 0.0f, true);
+	CHECK(Out(C, 0).Role == Role_Leader);
+	CHECK_NEAR(Out(C, 0).ColorScale, 1.5, 1e-4);
+	CHECK_NEAR(Out(C, 0).Pos[0], 0.0, 1e-3);
+	CHECK_NEAR(Out(C, 0).Radius, 700.0, 1e-3);
+	CHECK_NEAR(Out(C, 0).Shift, 100.0, 1e-3);
+	C.Update(L + 1, 2, PMixed, 0.016f, false);
+	CHECK(Out(C, 0).Role == Role_Leader);
+	CHECK_NEAR(Out(C, 0).ColorScale, 1.41421, 1e-4);
+	CHECK_NEAR(Out(C, 0).Pos[0], 0.0, 1e-3);
+	CHECK_NEAR(Out(C, 0).Radius, 700.0, 1e-3);
+}
+
+static void LargeLightFadesIn() {
+	Clusterer C;
+	LightInput L[] = { Torch(&KeyA, 0), Torch(&KeyB, 100), Sized(&KeyC, 50, 600) };
+	C.Update(L, 2, PMixed, 0.0f, true);
+	C.Update(L, 3, PMixed, 0.25f, false);
+	CHECK_NEAR(Out(C, 0).ColorScale, 1.33333, 1e-4);
+	CHECK_NEAR(Out(C, 0).Radius, 450.0, 1e-3);
+	CHECK_NEAR(Out(C, 0).Shift, 50.0, 1e-3);
+	CHECK_NEAR(Out(C, 2).ColorScale, 0.5, 1e-6);
+}
+
+static void FadeHasNoJumps() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, -100, 600), Sized(&KeyC, 100, 600) };
+	float Radius = 300.0f, Scale = 1.0f;
+	for (int i = 0; i < 100; i++) {
+		C.Update(L, 3, PMixed, 0.005f, false);
+		CHECK(std::fabs(Out(C, 0).Radius - Radius) <= 5.0f);
+		CHECK(std::fabs(Out(C, 0).ColorScale - Scale) <= 0.05f);
+		Radius = Out(C, 0).Radius;
+		Scale = Out(C, 0).ColorScale;
+	}
+	CHECK_NEAR(Radius, 700.0, 0.01);
+	CHECK_NEAR(Scale, 1.5, 1e-3);
+}
+
+static void MergedLightCoversEveryMember() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 400), Sized(&KeyB, -120, 800), Sized(&KeyC, 100, 500), Sized(&KeyD, 60, 640) };
+	C.Update(L, 4, PMixed, 0.0f, true);
+	int Leader = -1;
+	for (int i = 0; i < 4; i++) if (Out(C, i).Role == Role_Leader) Leader = i;
+	CHECK(Leader >= 0);
+	if (Leader < 0) return;
+	for (int i = 0; i < 4; i++) {
+		CHECK(Out(C, i).LeaderKey == L[Leader].Key);
+		CHECK(Out(C, Leader).Radius + 1e-3f >= L[i].Radius + Distance(L[i].Pos, Out(C, Leader).Pos));
+	}
+}
+
+static void MatchesWithinLimits() {
+	LightInput A = Sized(&KeyA, 0, 400), B = Sized(&KeyB, 0, 800);
+	CHECK(Matches(A, B, PMixed));
+	CHECK(Matches(B, A, PMixed));
+	B.Radius = 801.0f;
+	CHECK(!Matches(A, B, PMixed));
+	B.Radius = 400.5f;
+	CHECK(!Matches(A, B, P));
+	B.Radius = 400.0f;
+	B.Color[1] = 0.61f;
+	CHECK(Matches(A, B, P));
+	B.Color[2] = 0.35f;
+	CHECK(!Matches(A, B, P));
+	A = Sized(&KeyA, 0, 0);
+	B = Sized(&KeyB, 0, 0);
+	CHECK(!Matches(A, B, PMixed));
+	Params Low = PMixed;
+	Low.RadiusRatio = 0.0f;
+	CHECK_NEAR(Sanitize(Low).RadiusRatio, 1.0, 1e-6);
+}
+
+static void RatioCoversWholeGroup() {
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 50, 1280), Sized(&KeyC, -50, 400) };
+		for (int i = 0; i < 3; i++) {
+			C.Update(L, 3, PMixed, 0.0f, true);
+			CHECK(Out(C, 0).Role != Role_Solo);
+			CHECK(Out(C, 1).Role != Role_Solo);
+			CHECK(Out(C, 2).Role == Role_Solo);
+		}
+	}
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 50, 1280), Sized(&KeyE, -50, 1280), Sized(&KeyC, 10, 400) };
+		C.Update(L, 3, PMixed, 0.0f, true);
+		CHECK(Out(C, 0).Role == Role_Leader);
+		C.Update(L, 4, PMixed, 0.0f, true);
+		CHECK(Out(C, 3).Role == Role_Solo);
+	}
+}
+
+static void ReturningMemberMustFit() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 60, 1280), Sized(&KeyD, -70, 640), Sized(&KeyC, 10, 400) };
+	C.Update(L, 3, PMixed, 0.0f, true);
+	CHECK(Out(C, 0).Role == Role_Leader);
+	L[1].Pos[0] = 225.0f;
+	C.Update(L, 4, PMixed, 0.4f, false);
+	CHECK(Out(C, 3).Role == Role_Follower);
+	CHECK_NEAR(Out(C, 1).Weight, 0.2, 1e-5);
+	L[1].Pos[0] = 60.0f;
+	C.Update(L, 4, PMixed, 0.4f, false);
+	CHECK(Out(C, 1).Role == Role_Solo);
+	CHECK(Out(C, 2).Hidden);
+	CHECK(Out(C, 3).Hidden);
+}
+
+static void LoweredRatioFadesOut() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 600) };
+	C.Update(L, 2, PMixed, 0.0f, true);
+	C.Update(L, 2, P, 0.25f, false);
+	CHECK(Out(C, 0).Role == Role_Follower);
+	CHECK_NEAR(Out(C, 0).Weight, 0.5, 1e-6);
+	C.Update(L, 2, P, 0.25f, false);
+	CHECK(Out(C, 0).Role == Role_Solo);
+	CHECK(Out(C, 1).Role == Role_Solo);
+}
+
+static void LanternWalksOff() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 640), Sized(&KeyB, 10, 640), Sized(&KeyC, 60, 1280) };
+	C.Update(L, 3, PMixed, 0.0f, true);
+	int Regroups = 0;
+	bool WasMerged = true;
+	for (int i = 0; i < 200; i++) {
+		if (L[2].Pos[0] < 600.0f) L[2].Pos[0] += 5.0f;
+		C.Update(L, 3, PMixed, 0.016f, false);
+		bool Merged = Out(C, 0).Role != Role_Solo;
+		if (Merged && !WasMerged) Regroups++;
+		WasMerged = Merged;
+	}
+	CHECK(Regroups <= 1);
+	CHECK(Out(C, 0).Hidden != Out(C, 1).Hidden);
+	CHECK(Out(C, 2).Role == Role_Solo);
+}
+
+static void CountsMixedAndColorSplit() {
+	Clusterer C;
+	LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 600), Sized(&KeyC, 1000, 300), Sized(&KeyD, 1100, 300) };
+	L[3].Color[0] = 0.9f;
+	C.Update(L, 4, PMixed, 0.0f, true);
+	MergeCounts N = CountMerges(L, 4, C.Outputs(), PMixed);
+	CHECK(N.Mixed == 1);
+	CHECK(N.ColorSplit == 2);
+	L[0].Radius = 600.0f;
+	L[3].Radius = 700.0f;
+	C.Update(L, 4, PMixed, 0.0f, true);
+	N = CountMerges(L, 4, C.Outputs(), PMixed);
+	CHECK(N.Mixed == 0);
+	CHECK(N.ColorSplit == 0);
+}
+
+// A light whose radius drops to 0 inside a group counts as gone: no division by it reaches an output.
+static void RadiusDropsToZeroInGroup() {
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, 100, 300) };
+		C.Update(L, 2, PMixed, 0.0f, true);
+		L[0].Radius = L[1].Radius = 0.0f;
+		C.Update(L, 2, PMixed, 0.1f, false);
+		for (int i = 0; i < 2; i++) {
+			CHECK(Out(C, i).Role == Role_Solo);
+			CHECK_NEAR(Out(C, i).ColorScale, 1.0, 1e-6);
+			CHECK_NEAR(Out(C, i).Radius, 0.0, 1e-6);
+			CHECK_NEAR(Out(C, i).Pos[0], L[i].Pos[0], 1e-6);
+		}
+	}
+	{
+		Clusterer C;
+		LightInput L[] = { Sized(&KeyA, 0, 300), Sized(&KeyB, -100, 300), Sized(&KeyC, 100, 300) };
+		C.Update(L, 3, PMixed, 0.0f, true);
+		CHECK(Out(C, 0).Role == Role_Leader);
+		L[0].Radius = 0.0f;
+		C.Update(L, 3, PMixed, 0.1f, false);
+		CHECK(Out(C, 0).Role == Role_Solo);
+		CHECK(Out(C, 1).Role == Role_Leader);
+		CHECK_NEAR(Out(C, 1).ColorScale, 1.41421, 1e-4);
+		CHECK(Out(C, 2).Hidden);
+	}
+}
+
 int main() {
 	TwoMatchingSnap();
 	ThreeMatchingLeaderNearestCentroid();
 	ColorMismatchStaysSolo();
-	MatchesWithinTolerance();
 	IneligibleNeverJoins();
 	FadeIsContinuous();
 	HysteresisHolds();
@@ -306,6 +504,18 @@ int main() {
 	SnapsForASecondAfterABreak();
 	LateLightSnapsInsideWindow();
 	TrueLightReachMatchesEngine();
+	MixedPairValues();
+	SmallLeaderThenPromotion();
+	LargeLightFadesIn();
+	FadeHasNoJumps();
+	MergedLightCoversEveryMember();
+	MatchesWithinLimits();
+	RatioCoversWholeGroup();
+	ReturningMemberMustFit();
+	LoweredRatioFadesOut();
+	LanternWalksOff();
+	CountsMixedAndColorSplit();
+	RadiusDropsToZeroInGroup();
 	if (Failures) { std::printf("LightMergeMath: %d check(s) failed\n", Failures); return 1; }
 	std::printf("LightMergeMath: all tests passed\n");
 	return 0;

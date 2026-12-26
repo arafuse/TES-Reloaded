@@ -1,4 +1,6 @@
 #pragma once
+#include "BarkPassTable.h"
+#include "NearShellMath.h"
 
 #if defined(OBLIVION)
 static NiNode** RenderWindowNode = (NiNode**)0x00B42CF4;
@@ -19,6 +21,8 @@ public:
 	/// Our override outputs a sun half vector the stock shader never did (SLS2005, SLS2010), so OR's
 	/// legacy base-pass highlight, which used to read nothing there, is held off to keep dry actors unchanged.
 	bool					hasNewHalfVector;
+	/// The bark pass this vertex shader draws, or BarkPass_None (BarkParallax).
+	BarkPass				Bark;
 };
 
 class NiD3DPixelShaderEx : public NiD3DPixelShader {
@@ -39,6 +43,9 @@ public:
 	// prefix alone, deliberately widening to WATERHMAP* as well. Narrowing it to this flag would
 	// change behaviour - see the comment there.
 	bool					isNearWater;
+	/// A numbered water-surface shader at any number (WATER followed by a digit): near WATER000-011 and
+	/// LOD WATER012+, but not the WATERHMAP* and WATERDISPLACE* pre-passes. Gates WaterReflectionPlane.
+	bool					isWaterSurface;
 	/// A depth-writing first-pass pixel shader (PAR, near-land base layer) whose override outputs the
 	/// POM shadow side channel on COLOR1. By name only: the override is loaded when ShaderProg is set.
 	bool					isPOMShadowWriter;
@@ -50,6 +57,8 @@ public:
 	/// A depth-writing actor base-pass pixel shader whose override outputs the actor's smooth normal on
 	/// COLOR1 (ActorNormal.hlsl). By name only, like isPOMShadowWriter.
 	bool					isActorNormalWriter;
+	/// The bark pass this pixel shader draws when the vertex shader's matches, or BarkPass_None.
+	BarkPass				Bark;
 };
 
 class RenderManager: public NiDX9Renderer {
@@ -60,6 +69,10 @@ public:
 	void				ResolveDepthInto(IDirect3DTexture9* Target);
 	void				GetSceneCameraData();
 	void				SetupSceneCamera();
+	/// SetupSceneCamera for an image-space pass that reads the near shell's own depth resolve
+	/// mid-shell. projMatrix and its inverses keep the (M, F) row the shadow maps were baked against;
+	/// only DepthProjMatrix switches to the shell's encoding (ShellDepth.Decode).
+	void				SetupShellDepthCamera();
 	void				SetSceneGraph();
 	void				GetScreenSpaceBoundSize(NiPoint2* BoundSize, NiBound* Bound, NiCamera* Camera, float ZeroTolerance = 1e-5f);
 
@@ -80,19 +93,13 @@ public:
 
 	static void			UpdateNearShell();
 	static void			ApplyPass(ScenePass Pass);
-	static void			StampPassProjection(D3DMATRIX* Proj);
+	/// DepthTested: whether this draw tests depth. Only such draws are stopped at M by the shell's clear.
+	static void			StampPassProjection(D3DMATRIX* Proj, bool DepthTested);
 
-	// The shell's depth clear value: 1 - 2^-24, the largest float32 strictly below 1.0, and exactly
-	// D24 0xFFFFFE. Sky, cloud and sun shaders pin z == w and land at depth exactly 1.0 (0xFFFFFF);
-	// clearing one ULP below 1.0 fails their LESSEQUAL test and keeps them out of the shell without
-	// any name matching. Real shell geometry loses only its final ~0.00001 units before M.
-	static constexpr float	ShellClearDepth = 0.99999994f;
-	// Coverage threshold for the depth flatten (ShaderManager::FlattenShellDepth). A resolved
-	// post-shell depth sample strictly below this means the shell wrote depth at that pixel; a pixel
-	// the shell never touched reads back at ShellClearDepth. Backed off ~16 D24 units so the compare
-	// cannot be upset by rounding in the resolve. The shell geometry that falls inside that band
-	// sits within ~0.0002 units of M, i.e. exactly where flattening to M is already a no-op.
-	static constexpr float	ShellCoveredMax = 0.99999894f;
+	/// The shell's depth encoding this frame. ClearDepth is the shell's depth just past M: it stops the
+	/// shell there in place of a far plane, and keeps out sky, cloud and sun shaders, which pin z == w
+	/// and so land at 1.0. A pixel the shell never touched reads back at exactly this value.
+	static NearShellMath::ShellDepth	ShellDepth;
 
 	static ScenePass	CurrentPass;
 	static bool			ShellActive;

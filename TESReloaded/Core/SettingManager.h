@@ -79,7 +79,9 @@ struct SettingsMainStruct {
 		char	MainFile[MAX_PATH];
 		char	WeatherFile[MAX_PATH];
 		char	ScreenshotPath[MAX_PATH];
-		bool	RenderEffectsBeforeHdr;
+		// Runs the effect chain on the floating-point scene, before the engine's tone mapping, instead
+		// of on the SDR image after it. Independent of HDR10 output, which encodes the SDR frame at present.
+		bool	RenderEffectsBeforeTonemap;
 		bool	RemoveUnderwater;
 		bool	RemovePrecipitations;
 		bool	MemoryManagement;
@@ -105,6 +107,8 @@ struct SettingsMainStruct {
 		// times 100, so roughly 100 for a bound filling the view and falling as 1/distance^2.
 		// Useful values are well under 1. 0 disables the cull entirely.
 		float	WaterReflectionCullMinSize;
+		bool	WaterReflectionPlanePick;		///< mirror the water reflection about the most visible water height instead of the engine's cell pick (WaterReflectionPlane.cpp)
+		float	WaterReflectionFadeTime;		///< seconds for each half of the reflection fade (out, then in) when the reflection plane changes
 		bool	OcclusionCulling;				///< skip references hidden in the last far pass (OcclusionCulling.cpp)
 		float	OcclusionAlwaysDrawDistance;	///< references whose bound is nearer than this are never culled
 		float	OcclusionCameraCutDistance;		///< camera move per frame above which last frame's results are dropped
@@ -282,9 +286,9 @@ struct SettingsMainStruct {
 		float	JoinDistance;		// a matching light this close to a cluster's centroid joins it
 		float	LeaveDistance;		// a member leaves only beyond this (> JoinDistance)
 		float	FadeTime;			// seconds a light takes to fade into or out of a cluster
-		float	BrightnessExponent;	// leader brightness = (1 + absorbed)^exponent; 0.5 = sqrt(N)
+		float	BrightnessExponent;	// leader brightness = (sum of (radius / group radius)^2)^exponent; 0.5 = sqrt(N) for equal lights
 		float	ColorTolerance;		// max per-channel diffuse difference for two lights to match
-		float	RadiusTolerance;	// max radius difference for two lights to match
+		float	RadiusRatio;		// max ratio of largest to smallest radius in a cluster
 	};
 	
 	struct FlyCamStruct {
@@ -306,7 +310,7 @@ struct SettingsMainStruct {
 		UInt8	ProfileDrawCensus;	// adds the DrawStats census to the ProfileFrame report
 		UInt8	ProfileSampler;		// key code: toggles the main-thread sampling profiler
 		int		ProfileSamplerHz;
-		UInt8	NearShellDebug;
+		UInt8	NearShellDebug;			///< 1 logs the shell each frame, 2 also skips it, 3 also paints the seam debug view, 4 depth contours
 		UInt8	OcclusionCullDebug;		///< 1 logs occlusion stats each second, 2 freezes the first hidden set after a load, 3 measures without culling
 		UInt8	LogSunShadowStealth;	// logs the player sun shadow probe about once a second
 		UInt8	LogWetActors;			// logs player and nearest-NPC wetness about once a second
@@ -503,6 +507,9 @@ struct SettingsGrassStruct {
 struct SettingsPOMStruct {
 	float HeightMapScale;	///< UV offset per unit of height; 0.04 is the stock parallax depth
 	float ShadowReliefScale;	///< World units the shadow receiver rises at height 1 (TESR_POMDepthBuffer); 0 = flat
+	float BarkParallaxScale;		///< Tree bark UV offset per unit of height (diffuse alpha); 0 disables it
+	float BarkParallaxFadeDistance;	///< Eye distance at which bark parallax has faded to zero; <= 0 never fades
+	float BarkShadowReliefScale;	///< World units the bark shadow receiver rises at height 1 (TESR_POMDepthBuffer); 0 = flat
 };
 
 struct SettingsTerrainStruct {

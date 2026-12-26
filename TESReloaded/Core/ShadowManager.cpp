@@ -230,9 +230,8 @@ namespace {
 //    the span the projection covers), which is what the shader compares against. The legacy path
 //    wants the raw numbers, so all scaling is skipped when AdaptiveBias is off.
 // 2. Bias is NOT weather-dependent, so the values come from the canonical Exteriors struct while only
-//    the cascade geometry comes from the weather-selected one. This is also what makes live INI edits
-//    take effect under the cloudy/precipitation tiers -- SelectExteriorShadowSettings returns a COPY
-//    (ExteriorsAlt/ExteriorsPrecip, built at load), which the live-edit handlers never touch.
+//    the cascade geometry comes from the weather-selected one (SelectExteriorShadowSettings returns
+//    ExteriorsAlt/ExteriorsPrecip, copies the menu re-syncs after every sun-shadow edit).
 void ShadowManager::PublishShadowBiasConstants(SettingsShadowStruct::ExteriorsStruct* Selected) {
 	auto& Ext = TheSettingManager->SettingsShadows.Exteriors;
 	auto& Sm = TheShaderManager->ShaderConst.ShadowMap;
@@ -1694,8 +1693,8 @@ void ShadowManager::RenderShadowMap(ShadowMapTypeEnum ShadowMapType, SettingsSha
 	// Enum order matches Near/Far/Ortho/Skin; composites have their own phase.
 	ScopeTimer profile(MinBlend ? Phase_TreeDraw : (ShadowPhase)(Phase_PassNear + (int)ShadowMapType));
 
-	// Never for composites: they draw only trees, whose leaves alpha-test anyway, and SetupAlphaTexture
-	// misreads a SpeedTree branch's property as a PP lighting one.
+	// Never for composites: they draw only trees, whose leaves alpha-test anyway and whose bark has no
+	// cutout (SetupAlphaTexture).
 	AlphaEnabled = ShadowsExteriors->AlphaEnabled[ShadowMapType] && !MinBlend;
 	// The caller set up the matrices and culled the pool to this map's frustum.
 	if (!ShadowMapSurface[ShadowMapType]) return;
@@ -1975,7 +1974,7 @@ bool ShadowManager::PointShadowsNeeded() {
 bool ShadowManager::IsPointLightCandidate(NiPointLight* Light, SettingsShadowStruct::PointStruct* Settings, bool TorchOnBeltEnabled) {
 	if (!Light->CastShadows) return false;
 	if (IsLightFromMagic(Light)) return false;
-	float Radius = Light->Spec.r - LightMerge::ShadowReach(Light); // NiPointLight stores light radius in Spec.rgb
+	float Radius = LightMerge::OwnRadius(Light);
 	if (Radius < Settings->LightRadiusMin || Radius > Settings->LightRadiusMax) return false;
 	// With EquipmentMode's torch on the belt, the stowed torch would cast from
 	// inside the player's body.
@@ -2915,6 +2914,8 @@ void ShadowManager::SetupSpeedTreeBranchShader(NiGeometry* Geo, D3DXVECTOR4* Sha
 }
 
 void ShadowManager::SetupAlphaTexture(NiGeometry* Geo, BSShaderProperty* LProp, D3DXVECTOR4* ShadowData) {
+	// Bark diffuse alpha is a height map, not opacity: testing it would punch holes in the shadow.
+	if (*(void**)LProp == VFTSpeedTreeBranchShaderProperty) return;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
 	NiAlphaProperty* AProp = (NiAlphaProperty*)Geo->GetProperty(NiProperty::PropertyType::kType_Alpha);
 	if (AProp->flags & NiAlphaProperty::AlphaFlags::ALPHA_BLEND_MASK || AProp->flags & NiAlphaProperty::AlphaFlags::TEST_ENABLE_MASK) {

@@ -8,11 +8,22 @@ bool ShadowOutputsFactor = true;
 
 // Debug view, 0 = off. 1 = tint green every pixel carrying the actor normal mark (ActorNormal.hlsl),
 // i.e. the pixels that take the actor skin bias instead of the ground one.
+// 2 = what the apply decided: magenta = skipped as sky (or, over the near shell, as not drawn by it),
+// red = shadowed, blue = shadowed and carrying the actor mark, yellow = shadowed by the maps but
+// lifted back to lit by point light, untinted = lit.
+// 3 = every processed pixel tinted, so untinted means the apply never touched it: magenta = skipped,
+// cyan = sun maps frozen, green = outside the near map, red = near map shadowed, blue = skin map
+// shadowed, pale yellow = lit by both.
+#ifndef SUN_SHADOW_DEBUG
 #define SUN_SHADOW_DEBUG 0
+#endif
 
 float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4x4 TESR_ProjectionTransform;
+// Decodes the depth sampled below: (M, F) in the far pass, (n, M) when the apply runs over the near shell.
+float4x4 TESR_DepthProjectionTransform;
+float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
 float4x4 TESR_ShadowCameraToLightTransformNear;
 float4x4 TESR_ShadowCameraToLightTransformFar;
 float4x4 TESR_ShadowCameraToLightTransformSkin;
@@ -55,8 +66,8 @@ sampler2D TESR_ShadowMapBufferNearPrev : register(s7) = sampler_state { ADDRESSU
 sampler2D TESR_ShadowMapBufferFarPrev : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_POMDepthBuffer : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
-static const float nearZ = TESR_ProjectionTransform._43 / TESR_ProjectionTransform._33;
-static const float farZ = (TESR_ProjectionTransform._33 * nearZ) / (TESR_ProjectionTransform._33 - 1.0f);
+static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
+static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
 static const float Zmul = nearZ * farZ;
 static const float Zdiff = farZ - nearZ;
 static const float darkness = TESR_ShadowData.y; // INI [Exteriors] Darkness (lower = darker shadows). Preshader.
@@ -98,6 +109,15 @@ float readDepth(in float2 coord : TEXCOORD0)
 	return Zmul / ((posZ * Zdiff) - farZ);
 }
 
+// View depth of a normal-reconstruction neighbour. A texel nothing drew (sky, or no near shell geometry)
+// reads as very far: over the shell it decodes to just past the boundary, and that false surface would
+// win the shorter-derivative test on the shell's outermost pixels.
+float readNeighbourDepth(in float2 coord)
+{
+	float posZ = tex2D(TESR_DepthBufferPreWater, coord).x;
+	return posZ >= TESR_ShadowApplyData.x ? 1000000.0f : Zmul / ((posZ * Zdiff) - farZ);
+}
+
 // POM shadow side channel: x = geometric view depth, y = view depth of the parallax relief, written
 // by the PAR first-pass shaders. Used only where x still matches this pixel's depth, i.e. where that
 // PAR draw is still the visible surface; anything drawn over it later fails the match. y < 0 is an
@@ -127,10 +147,10 @@ float3 getRawNormal(float2 UVCoord)
 	float3 ray = toWorld(UVCoord);
 	float3 pos = ray * readDepth(UVCoord);
 
-	float3 left = pos - (ray - rayStepX) * readDepth(UVCoord - texelX);
-	float3 right = (ray + rayStepX) * readDepth(UVCoord + texelX) - pos;
-	float3 up = pos - (ray - rayStepY) * readDepth(UVCoord - texelY);
-	float3 down = (ray + rayStepY) * readDepth(UVCoord + texelY) - pos;
+	float3 left = pos - (ray - rayStepX) * readNeighbourDepth(UVCoord - texelX);
+	float3 right = (ray + rayStepX) * readNeighbourDepth(UVCoord + texelX) - pos;
+	float3 up = pos - (ray - rayStepY) * readNeighbourDepth(UVCoord - texelY);
+	float3 down = (ray + rayStepY) * readNeighbourDepth(UVCoord + texelY) - pos;
 	// Shorter derivative wins: at a silhouette the far side spans a depth jump.
 	float3 dx = dot(left, left) < dot(right, right) ? left : right;
 	float3 dy = dot(up, up) < dot(down, down) ? up : down;
@@ -157,8 +177,11 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 	// Sky guard on depth, not brightness, so sun glare on receivers is shadowed.
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
-	bool isSky = rawDepth >= 0.9999f;
+	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
 	if (isSky) {
+#if SUN_SHADOW_DEBUG >= 2
+		return float4(1.0f, 0.2f, 1.0f, 1.0f);
+#endif
 		return float4(color, 1.0f);
 	}
 
@@ -254,6 +277,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		float4 ShadowSkin = mul(posNear, TESR_ShadowCameraToLightTransformSkin);
+#if SUN_SHADOW_DEBUG == 3
+		float4 probeNear = mul(posNear, TESR_ShadowCameraToLightTransformNear);
+		if (!ToShadowUV(probeNear)) return float4(0.2f, 1.0f, 0.2f, 1.0f);
+		float probeLit = LitFraction(TESR_ShadowMapBufferNear, probeNear.xy, TESR_ShadowData.z, probeNear.z, biasNear, 2);
+		if (probeLit < 0.99f) return float4(1.0f, 0.2f, 0.2f, 1.0f);
+		if (GetLightAmountSkin(ShadowSkin, biasSkin, skinWeight) < 0.99f) return float4(0.2f, 0.2f, 1.0f, 1.0f);
+		return float4(1.0f, 1.0f, 0.5f, 1.0f);
+#endif
 
 		float Shadow = StaticTerm(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar,
 		                          TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
@@ -269,6 +300,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		float sun = saturate(Shadow * fogCoeff);
+#if SUN_SHADOW_DEBUG == 2
+		float mapSun = sun;
+#endif
 
 		// The shadow scales only ambient and directional light, which Darkness was tuned on; point lights
 		// keep theirs: (sun * base + points) / (base + points). Without point light this is just sun.
@@ -281,7 +315,14 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		}
 
 		color.rgb *= sun;
+#if SUN_SHADOW_DEBUG == 2
+		if (mapSun < 0.99f && sun >= 0.99f) color = float3(1.0f, 1.0f, 0.2f);
+		else color = actor ? float3(sun, sun, 1.0f) : float3(1.0f, sun, sun);
+#endif
 	}
+#if SUN_SHADOW_DEBUG == 3
+	else return float4(0.2f, 1.0f, 1.0f, 1.0f);
+#endif
 #if SUN_SHADOW_DEBUG == 1
 	float3 debugN;
 	if (DecodeActorNormal(pom, geometricDepth, debugN)) color *= float3(0.3f, 1.0f, 0.3f);
