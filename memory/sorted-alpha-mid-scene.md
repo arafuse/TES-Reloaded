@@ -20,7 +20,8 @@ land there; they write no depth, so any image-space darkening applied later outl
 **What OR does there:** the Detour on 0x7ACF40 calls `ShaderManager::RenderBeforeSortedAlpha` once per
 main pass (`InMainScenePass`, latch `SortedAlphaReached`). It first runs the shadow fallback when no
 near-water draw fired the apply (interiors), then `RenderAmbientOcclusionMidScene`. The end-of-far-pass
-fallback in `TrackRenderObject` still covers frames where the hook never fires.
+fallback in `TrackRenderObject` still covers frames where the hook never fires. In the near shell the same hook
+runs only the shell's shadow apply (`ApplyShellShadows`), so blended hair is unshadowed there as in the far pass.
 
 **Mid-scene AO facts:**
 - Temporal AO only (`TemporalEnabled = 1`); the legacy effect still runs in the chain and still
