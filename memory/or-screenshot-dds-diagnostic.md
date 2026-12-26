@@ -1,6 +1,6 @@
 ---
 name: or-screenshot-dds-diagnostic
-description: "The mod's screenshot key saves the effect chain's render target (a DDS named .jpg when ScreenshotType=4) - with RenderEffectsBeforeTonemap=1 it is a raw FP16 capture from before tone mapping, the best tool for diagnosing post-processing artifacts"
+description: "The mod's screenshot key saves the effect chain's render target (a raw DDS when ScreenshotType=4) - with RenderEffectsBeforeTonemap=1 it is a raw FP16 capture from before tone mapping, the best tool for diagnosing post-processing artifacts"
 metadata:
   type: reference
 ---
@@ -14,9 +14,10 @@ debugging instrument, not just a picture:
    FP16 target), at 0 (code default and the user's setting) after it (`RenderEffectsAfterTonemap`). At 1,
    "is the artifact in this file?" splits the pipeline in half: in it = the effect chain; not in it =
    tone mapping/present. Neither order captures the HUD or the HDR10 encode, which happens at present.
-2. **`ScreenshotType` is a `D3DXIMAGE_FILEFORMAT`; 4 = DDS.** The code appends `.jpg` for any
-   non-zero type, so the file is `<ScreenshotPath>Oblivion<date>.jpg` but holds a raw DDS of the
-   surface (`ScreenshotPath = \Screenshots` resolves against the drive root, not the game folder).
+2. **`ScreenshotType` is a `D3DXIMAGE_FILEFORMAT`; 4 = DDS**, a raw dump of the surface. The file is
+   `<ScreenshotPath>Oblivion<date>` plus the format's own extension (captures from before 2026-12-26
+   are named `.jpg` whatever they hold). D3DX saves all of 0-8 from 8-bit, 10-bit and FP16 targets;
+   a failed save is logged as `[Screenshot]`.
    With `RenderEffectsBeforeTonemap = 1` that is **A16B16G16R16F**: full float precision, no tonemap, no compression.
    Check the fourCC (offset 84; 113 = A16B16G16R16F) before decoding.
 
