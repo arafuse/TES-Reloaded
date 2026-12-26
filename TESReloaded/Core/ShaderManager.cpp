@@ -629,12 +629,12 @@ bool ShaderRecord::LoadShader(const char* Name, const char* DirPostFix) {
 		strcat(FileName, "Hdr10");
 	}
 	else if (!memcmp(Name, "ISHIT", 5)) {
-		if (!TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr)
+		if (!TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap)
 		{
 			strcat(FileName, "ExtraShaders");
 		}
 		else {
-			strcat(FileName, "PreHdrEffectPatches");
+			strcat(FileName, "BeforeTonemapEffectPatches");
 		}
 	}
 	else {
@@ -1171,7 +1171,7 @@ void ShaderManager::ChainBegin() {
 void ShaderManager::ChainEnd(IDirect3DSurface9* RenderTarget) {
 
 	IDirect3DDevice9* Device = TheRenderManager->device;
-	// In the pre-HDR chain the render target is EffectSurface, where the rotation
+	// When the chain runs before tone mapping, the render target is EffectSurface, where the rotation
 	// may end; skip that self-copy.
 	if (ChainSurf[ChainCur] != RenderTarget) {
 		Device->StretchRect(ChainSurf[ChainCur], NULL, RenderTarget, NULL, D3DTEXF_NONE);
@@ -3673,8 +3673,8 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	}
 }
 
-void ShaderManager::RenderEffectsPreHdr(IDirect3DSurface9* RenderTargetParam) {
-	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsPreHdr);
+void ShaderManager::RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTargetParam) {
+	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsBeforeTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
 	int rs1 = RenderState->GetRenderState(D3DRS_ZENABLE); //1
@@ -3701,8 +3701,8 @@ void ShaderManager::RenderEffectsPreHdr(IDirect3DSurface9* RenderTargetParam) {
 	RenderState->SetRenderState(D3DRS_COLORWRITEENABLE, rs4, 0); //0
 }
 
-void ShaderManager::RenderEffectsPostHdr(IDirect3DSurface9* RenderTargetParam) {
-	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsPostHdr);
+void ShaderManager::RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTargetParam) {
+	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsAfterTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	TheRenderManager->SetupSceneCamera();
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));

@@ -33,8 +33,8 @@ namespace FrameProfiler {
 		Buck_SetSceneGraph,       // RenderManager::SetSceneGraph
 		Buck_UpdateConstants,     // ShaderManager::UpdateConstants
 		Buck_ShadowMaps,          // ShadowManager::RenderShadowMaps (CPU draw submission)
-		Buck_EffectsPreHdr,       // ShaderManager::RenderEffectsPreHdr
-		Buck_EffectsPostHdr,      // ShaderManager::RenderEffectsPostHdr
+		Buck_EffectsBeforeTonemap, // ShaderManager::RenderEffectsBeforeTonemap
+		Buck_EffectsAfterTonemap,  // ShaderManager::RenderEffectsAfterTonemap
 		Buck_BeginScene,          // ShaderManager::BeginScene, summed over ALL scenes in the frame
 		Buck_ShaderHook,          // RenderHook::TrackSetupShaderPrograms, summed over all draws
 		Buck_OccBegin,            // BeginOcclusionCull: readback, cell walk, flag set (before the far pass)

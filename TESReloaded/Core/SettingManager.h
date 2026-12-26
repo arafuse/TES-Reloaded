@@ -79,7 +79,9 @@ struct SettingsMainStruct {
 		char	MainFile[MAX_PATH];
 		char	WeatherFile[MAX_PATH];
 		char	ScreenshotPath[MAX_PATH];
-		bool	RenderEffectsBeforeHdr;
+		// Runs the effect chain on the floating-point scene, before the engine's tone mapping, instead
+		// of on the SDR image after it. Independent of HDR10 output, which encodes the SDR frame at present.
+		bool	RenderEffectsBeforeTonemap;
 		bool	RemoveUnderwater;
 		bool	RemovePrecipitations;
 		bool	MemoryManagement;

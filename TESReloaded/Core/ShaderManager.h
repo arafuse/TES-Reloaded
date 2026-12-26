@@ -499,8 +499,11 @@ public:
 	bool					LoadEffect(EffectRecord* TheEffect, char* Filename, char* CustomEffectName);
 	void					LoadEffectSettings();
 	void					DisposeEffect(EffectRecord* TheEffect);
-	void					RenderEffectsPreHdr(IDirect3DSurface9* RenderTarget);
-	void					RenderEffectsPostHdr(IDirect3DSurface9* RenderTarget);
+	/// Runs the effect chain on the floating-point scene, leaving the result in EffectTexture for the
+	/// engine's tone mapping to read. Used when RenderEffectsBeforeTonemap is set.
+	void					RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTarget);
+	/// Runs the effect chain in place on the engine's tone-mapped SDR image. The default order.
+	void					RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
 	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
 	/// Runs once per main pass, right before the engine draws its first back-to-front sorted

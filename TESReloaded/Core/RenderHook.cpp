@@ -27,7 +27,7 @@ namespace FrameProfiler {
 		const char* const BucketNames[Buck_COUNT] = {
 			"FrameTotal",
 			"UpdateShaderStates", "SetSceneGraph", "UpdateConstants", "ShadowMaps",
-			"Effects:PreHdr", "Effects:PostHdr", "BeginScene", "ShaderHook",
+			"Effects:BeforeTonemap", "Effects:AfterTonemap", "BeginScene", "ShaderHook",
 			"Occ:Begin", "Occ:End", "Occ:Issue", "MidAlpha",
 			"Hook:Engine", "Hook:SetCT", "Hook:Resolve", "Hook:MidScene", "Hook:ShellWater",
 			"Mid:Resolve", "Mid:Setup", "Mid:Sun", "Mid:Probe", "Mid:ProbeRead", "Mid:Point", "Mid:Restore",
@@ -271,23 +271,23 @@ namespace FrameProfiler {
 			double pctInv = total > 0.0 ? 100.0 / total : 0.0;
 
 			Logger::Log("[FrameProfile] avg over %d frames (ms/frame; max = worst single frame):", gFrames);
-			Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   CPU submission envelope", "FrameTotal", total, gMaxMs[Buck_FrameTotal]);
+			Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   CPU submission envelope", "FrameTotal", total, gMaxMs[Buck_FrameTotal]);
 			if (gGpuSamples)
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   %u samples", "FrameTotal GPU", gGpuMs / gGpuSamples, gGpuMaxMs, gGpuSamples);
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   %u samples", "FrameTotal GPU", gGpuMs / gGpuSamples, gGpuMaxMs, gGpuSamples);
 			else
-				Logger::Log("[FrameProfile]   %-18s (no samples: available=%d notReady=%u disjoint=%u)", "FrameTotal GPU", (int)gGpuAvailable, gGpuRejNotReady, gGpuRejDisjoint);
+				Logger::Log("[FrameProfile]   %-21s (no samples: available=%d notReady=%u disjoint=%u)", "FrameTotal GPU", (int)gGpuAvailable, gGpuRejNotReady, gGpuRejDisjoint);
 
 			double sum = 0.0;
 			Logger::Log("[FrameProfile]   -- plugin buckets (disjoint; subtracted from the envelope) --");
 			for (int i = TopLevelBegin; i < TopLevelEnd; i++) {
 				double ms = gAccumMs[i] * inv;
 				sum += ms;
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
 					BucketNames[i], ms, gMaxMs[i], ms * pctInv, gCalls[i] * inv);
 			}
 			// A negative residual means two top-level buckets overlapped, i.e. the
 			// disjointness assumption is wrong - not that the game render is free.
-			Logger::Log("[FrameProfile]   %-18s %8.4f ms                       %6.2f %%  (game render + unhooked plugin work)",
+			Logger::Log("[FrameProfile]   %-21s %8.4f ms                       %6.2f %%  (game render + unhooked plugin work)",
 				"Other", total - sum, (total - sum) * pctInv);
 
 			Logger::Log("[FrameProfile]   -- ShaderHook detail (NESTED; not part of the sum above) --");
@@ -295,7 +295,7 @@ namespace FrameProfiler {
 				if (i == Buck_MidResolve) Logger::Log("[FrameProfile]   -- Hook:MidScene detail (NESTED; Mid:ProbeRead is inside Mid:Probe) --");
 				if (i == Buck_PassFar) Logger::Log("[FrameProfile]   -- pass spans (whole-pass CPU, cull + draws; overlap the buckets above) --");
 				double ms = gAccumMs[i] * inv;
-				Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
+				Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f) %6.2f %%  %9.1f calls/frame",
 					BucketNames[i], ms, gMaxMs[i], ms * pctInv, gCalls[i] * inv);
 			}
 
@@ -303,10 +303,10 @@ namespace FrameProfiler {
 				Logger::Log("[FrameProfile]   -- GPU ranges (ms on frames that ran them; nested ranges noted) --");
 				for (int b = 0; b < Gpu_COUNT; b++) {
 					if (gRangeSamples[b])
-						Logger::Log("[FrameProfile]   %-18s %8.4f ms  (max %8.4f)   %u samples%s", GpuBucketNames[b],
+						Logger::Log("[FrameProfile]   %-21s %8.4f ms  (max %8.4f)   %u samples%s", GpuBucketNames[b],
 							gRangeMs[b] / gRangeSamples[b], gRangeMaxMs[b], gRangeSamples[b], GpuBucketNotes[b]);
 					else
-						Logger::Log("[FrameProfile]   %-18s (not run)", GpuBucketNames[b]);
+						Logger::Log("[FrameProfile]   %-21s (not run)", GpuBucketNames[b]);
 				}
 				ReportShaders();
 			}
@@ -319,7 +319,7 @@ namespace FrameProfiler {
 				scopes, qpcUs, scopes * 2.0 * qpcUs / 1000.0, DrawCensus ? "ON" : "off");
 			Logger::Log("[FrameProfile]   -- counters (per frame) --");
 			for (int i = 0; i < Cnt_COUNT; i++)
-				Logger::Log("[FrameProfile]   %-18s %9.1f  (max %u)", CounterNames[i], gAccumCounters[i] * inv, gMaxCounters[i]);
+				Logger::Log("[FrameProfile]   %-21s %9.1f  (max %u)", CounterNames[i], gAccumCounters[i] * inv, gMaxCounters[i]);
 		}
 
 		// Each report window stands alone, so two builds can be compared by reading
@@ -756,6 +756,8 @@ bool RenderHook::TrackEndTargetGroup(NiCamera* Camera, NiRenderTargetGroup* Targ
 
 }
 
+// The engine's own HDR image-space shader: eye adaptation, bloom and tone mapping of the
+// floating-point scene down to SDR. Not the HDR10 output (Hdr10Output.cpp).
 void (__thiscall RenderHook::* HDRRender)(NiScreenElements*, BSRenderedTexture**, BSRenderedTexture**, UInt8);
 void (__thiscall RenderHook::* TrackHDRRender)(NiScreenElements*, BSRenderedTexture**, BSRenderedTexture**, UInt8);
 void RenderHook::TrackHDRRender(NiScreenElements* ScreenElements, BSRenderedTexture** RenderedTexture1, BSRenderedTexture** RenderedTexture2, UInt8 Arg4) {
@@ -764,7 +766,7 @@ void RenderHook::TrackHDRRender(NiScreenElements* ScreenElements, BSRenderedText
 	
 	// Not for the savegame thumbnail: it skips OR's effect chain, so EffectTexture
 	// still holds the previous frame; let the engine tonemap its own render.
-	if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr && !TheRenderManager->IsSaveGameScreenShot) {
+	if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap && !TheRenderManager->IsSaveGameScreenShot) {
 		BSRenderedTexture* rt1 = *RenderedTexture1;
 		rt1->RenderedTexture->rendererData->dTexture = TheShaderManager->EffectTexture;
 		(this->*HDRRender)(ScreenElements, RenderedTexture1, RenderedTexture2, Arg4);
@@ -1906,13 +1908,13 @@ void __cdecl TrackProcessImageSpaceShaders(NiDX9Renderer* Renderer, BSRenderedTe
 	if (TheRenderManager->BackBuffer) TheRenderManager->defaultRTGroup->RenderTargets[0]->data->Surface = TheRenderManager->BackBuffer;
 	if ((!RenderedTexture2 || MenuRenderedTexture) && TheRenderManager->currentRTGroup) {
 		IDirect3DDevice9* Device = TheRenderManager->device;
-		if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeHdr) {
-			TheShaderManager->RenderEffectsPreHdr(RenderedTexture1->RenderedTexture->buffer->data->Surface);
+		if (TheSettingManager->SettingsMain.Main.RenderEffectsBeforeTonemap) {
+			TheShaderManager->RenderEffectsBeforeTonemap(RenderedTexture1->RenderedTexture->buffer->data->Surface);
 			ProcessImageSpaceShaders(Renderer, RenderedTexture1, RenderedTexture2);
 		}
 		else {
 			ProcessImageSpaceShaders(Renderer, RenderedTexture1, RenderedTexture2);
-			TheShaderManager->RenderEffectsPostHdr(TheRenderManager->currentRTGroup->RenderTargets[0]->data->Surface);
+			TheShaderManager->RenderEffectsAfterTonemap(TheRenderManager->currentRTGroup->RenderTargets[0]->data->Surface);
 		}
 	}
 	else if (TheRenderManager->IsSaveGameScreenShot) {
