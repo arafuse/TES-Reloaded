@@ -516,7 +516,7 @@ float4 VolumetricLight(VSOUT IN) : COLOR0
         }
         else
         {
-            accumLight += ((shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(cpos, TESR_CameraPosition.xyz))) * terrainLight) + fog) * heightTransition;
+            accumLight += ((shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(currentPosition, TESR_CameraPosition.xyz))) * terrainLight) + fog) * heightTransition;
         }
         
         currentPosition += step;
