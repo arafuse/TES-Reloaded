@@ -1,6 +1,6 @@
 ---
 name: far-terrain-shadow-map
-description: "FarTerrainShadow.cpp draws the 12 LandLOD quadrants into a light-space map read ONLY by the VolumetricLight march; regular sun maps never hold LOD terrain; how undrawn quadrants are handled, the 300-unit sink, and the AccumCutOff distance bug it bypasses"
+description: "FarTerrainShadow.cpp draws the 12 LandLOD quadrants into a light-space map read ONLY by the VolumetricLight march; regular sun maps never hold LOD terrain; how not-yet-drawable quadrants are handled, the 300-unit sink, and the march's two distance fades"
 metadata:
   type: project
 ---
@@ -13,15 +13,16 @@ The regular sun maps hold loaded-cell terrain and objects only, within `[Exterio
 
 - **Casters:** the NiTriShapes under `Tes->LODRoot` (LandLOD, see [[distant-lod-scene-graph]]). A quadrant
   without `BuffData` is drawn from its system-memory vertices with DrawIndexedPrimitiveUP. Right after a load
-  some have neither: the log showed 7 of 12 drawn, then 12 of 12 at a later redraw. A partial map is not
-  retried until the next normal redraw (light turned 0.25 degrees, player drift, or changed quadrants).
+  some have neither (7 of 12 drawable at first), so the redraw fingerprint includes whether each quadrant is
+  drawable: the map redraws as soon as one becomes so, with no timer.
 - **Sink:** casters are lowered 300 units, because the LOD mesh can lie above the real ground and would shade
   the air just over it. Ground shadows from this map would meet the same mismatch.
 - **Horizon:** strength fades to 0 as the light's z drops from 0.05 to 0; below the horizon the terrain would
   shade everything.
-- **AccumCutOff bug, still present:** in the march, `cpos = currentPosition + shadowCameraVector` adds the whole
-  camera-to-pixel vector to a position that is already absolute, so the `AccumCutOff` fade follows the PIXEL's
-  distance, not the step's, and near shadows barely cut the light in front of far pixels or sky. The far-terrain
-  term is applied outside that fade on purpose. Fixing `cpos` strengthens shafts in every weather.
+- **Distance fades in the march:** `AccumCutOff` fades the near/far shadow maps by the march STEP's distance.
+  At 8500 (nearly every weather) it exceeds the maps' ~8192 reach, so they block direct light almost fully;
+  lower it per weather to soften shafts. The far-terrain term is outside that fade on purpose. The mist's
+  50000-unit fade still uses `cpos` (step position plus the whole camera-to-pixel vector), so it follows the
+  PIXEL's distance; changing that alters the mist's look.
 
 Related: [[near-shell-frame-order]], [[shader-pipeline-facts]].
