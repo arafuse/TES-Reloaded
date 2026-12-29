@@ -46,6 +46,10 @@ float4 TESR_ShadowSkinBounds; // skin map UV rect holding every caster (xy min, 
 // 1 is the steady state and the value this shader branches on to skip the previous map set entirely.
 float4 TESR_ShadowFadeData;
 float4 TESR_FogData;
+// Far-terrain shadow map (FarTerrainShadow.cpp): distant land as seen from the sun or moon.
+float4x4 TESR_FarTerrainShadowTransform; // absolute world position to map clip space
+float4x4 TESR_FarTerrainShadowTransformPrev;
+float4 TESR_FarTerrainShadowData; // y = strength on distant land (0 = off), z = blend from the previous map (1 = done), w = texel size
 
 // TESR_RenderedBuffer (s0), TESR_DepthBuffer (s1) and TESR_SourceBuffer (s4) are NOT sampled by this
 // effect any more -- it outputs a factor, and the sky guard reads TESR_DepthBufferPreWater instead. They stay declared regardless, because for an
@@ -65,6 +69,8 @@ sampler2D TESR_ShadowMapBufferSkin : register(s6) = sampler_state { ADDRESSU = C
 sampler2D TESR_ShadowMapBufferNearPrev : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_ShadowMapBufferFarPrev : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_POMDepthBuffer : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+sampler2D TESR_FarTerrainShadowMap : register(s10) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+sampler2D TESR_FarTerrainShadowMapPrev : register(s11) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
 static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
 static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
@@ -171,6 +177,58 @@ float AddProximityLight(float4 WorldPos, float4 ExternalLightPos) {
 #include "ShadowsExteriorsLookup.hlsl"
 #include "SceneLightTotal.hlsl"
 #include "../ExtraShaders/Includes/ActorNormal.hlsl"
+
+// Whether the visible surface is distant water, which WATER012.pso marks in TESR_POMDepthBuffer. Land drawn
+// over the water later fails the distance match.
+bool isDistantWater(float2 pom, float dist) {
+	return pom.x > 0.0f && pom.y == 0.0f && abs(pom.x - dist) < dist * 0.003f;
+}
+
+// Normalized depths of the far-terrain map, which spans 400000 units (FarTerrainShadowMath::kHalfDepth).
+static const float farTerrainBias = 64.0f / 400000.0f;
+static const float farTerrainMaxSlope = 2000.0f / 400000.0f;
+
+float shorter(float a, float b) { return abs(a) < abs(b) ? a : b; }
+
+// Lit fraction of a distant point in one far-terrain map, from a 2x2 kernel weighted like LitFraction.
+// Depth normals are too noisy this far away, so each tap's compare depth follows the slope of the map
+// itself, which holds the same mesh. Mirrored in Tools/Tests/FarTerrainShadowMathTest.cpp.
+float FarTerrainLit(sampler2D map, float4x4 toMap, float3 worldPos) {
+	float texelSize = TESR_FarTerrainShadowData.w;
+	float3 pos = mul(float4(worldPos, 1.0f), toMap).xyz;
+	float2 p = (pos.xy * float2(0.5f, -0.5f) + 0.5f) / texelSize;
+	float2 centre = floor(p);
+	float2 offset = p - centre - 0.5f;
+	float2 centreUV = (centre + 0.5f) * texelSize;
+
+	float depths[9];
+	[unroll] for (int i = 0; i < 9; i++)
+		depths[i] = tex2Dlod(map, float4(centreUV + float2(i % 3 - 1, i / 3 - 1) * texelSize, 0, 0)).r;
+	float2 slope = float2(shorter(depths[4] - depths[3], depths[5] - depths[4]),
+	                      shorter(depths[4] - depths[1], depths[7] - depths[4]));
+	slope = clamp(slope, -farTerrainMaxSlope, farTerrainMaxSlope);
+
+	float lit = 0.0f;
+	[unroll] for (int j = 0; j < 9; j++) {
+		float2 tap = float2(j % 3 - 1, j / 3 - 1) - offset;
+		lit += (depths[j] < pos.z + dot(slope, tap) - farTerrainBias) ? 0.0f : PCFWeight(tap.x, 1.0f) * PCFWeight(tap.y, 1.0f);
+	}
+	return lerp(1.0f, lit / 4.0f, CascadeCoverage(float4(pos, 1.0f)));
+}
+
+// Shadow term of distant land (1 = unchanged), in the same range as GetLightAmountFar so the two meet
+// unseen, including its even dimming at dawn and dusk. Fades out with the fog, which is already in the
+// scene and must not be darkened.
+float FarTerrainTerm(float3 worldPos) {
+	float lit = FarTerrainLit(TESR_FarTerrainShadowMap, TESR_FarTerrainShadowTransform, worldPos);
+	[branch]
+	if (TESR_FarTerrainShadowData.z < 1.0f)
+		lit = lerp(FarTerrainLit(TESR_FarTerrainShadowMapPrev, TESR_FarTerrainShadowTransformPrev, worldPos), lit, TESR_FarTerrainShadowData.z);
+	lit = lerp(1.0f, lit, smoothstep(0.0f, 0.05f, TESR_ShadowLightDir.z)); // FarTerrainShadowMath::HorizonFade
+	float shadow = lerp(darkness, clamp(TESR_ShadowLightDir.w, darkness, 1.0f), lit);
+	float fog = saturate((distance(worldPos, TESR_CameraPosition.xyz) - TESR_FogData.x) / max(TESR_FogData.y - TESR_FogData.x, 1.0f));
+	return lerp(1.0f, shadow, TESR_FarTerrainShadowData.y * (1.0f - fog));
+}
 
 float4 Shadow(VSOUT IN) : COLOR0{
 	float3 color = 1.0f;
@@ -290,6 +348,9 @@ float4 Shadow(VSOUT IN) : COLOR0{
 		                          TESR_ShadowCameraToLightTransformNear, TESR_ShadowCameraToLightTransformFar,
 		                          posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 
+		float coverage = max(CascadeCoverage(mul(posNear, TESR_ShadowCameraToLightTransformNear)),
+		                     CascadeCoverage(mul(posFar, TESR_ShadowCameraToLightTransformFar)));
+
 		// Crossfade from the previous static bake while a rebake fades in over
 		// [Exteriors] FadeTime; in steady state .x is 1 and the branch is skipped.
 		if (TESR_ShadowFadeData.x < 1.0f) {
@@ -297,7 +358,15 @@ float4 Shadow(VSOUT IN) : COLOR0{
 			                              TESR_ShadowCameraToLightTransformNearPrev, TESR_ShadowCameraToLightTransformFarPrev,
 			                              posNear, posFar, ShadowSkin, biasNear, biasFar, biasSkin, skinWeight, facing);
 			Shadow = lerp(prevShadow, Shadow, TESR_ShadowFadeData.x);
+			float prevCoverage = max(CascadeCoverage(mul(posNear, TESR_ShadowCameraToLightTransformNearPrev)),
+			                         CascadeCoverage(mul(posFar, TESR_ShadowCameraToLightTransformFarPrev)));
+			coverage = lerp(prevCoverage, coverage, TESR_ShadowFadeData.x);
 		}
+
+		// StaticTerm fades to lit where the maps end; fade to the far-terrain shadow instead.
+		[branch]
+		if (coverage < 1.0f && TESR_FarTerrainShadowData.y > 0.0f && !isDistantWater(pom, length(camera_vector)))
+			Shadow += (1.0f - coverage) * (FarTerrainTerm(world_pos.xyz) - 1.0f);
 
 		float sun = saturate(Shadow * fogCoeff);
 #if SUN_SHADOW_DEBUG == 2

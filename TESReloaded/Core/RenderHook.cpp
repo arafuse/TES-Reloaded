@@ -1499,15 +1499,14 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		}
 
 #if defined(OBLIVION)
-		// POM shadow side channel: RT1 only under a depth-writing, unblended first pass of the
-		// main scene (far pass or near shell), or a blended land layer when the target supports blending.
-		// Actor base passes share it for their smooth normal, on actor geometry only. Must precede the
-		// mid-scene apply; the shell overwrites it where its geometry covers the far pass.
+		// Side channel on RT1, main scene only (far pass or near shell): POM relief, actor normals and the
+		// distant water mark from opaque first passes, or a blended land layer if the target can blend.
+		// Must precede the mid-scene apply; the shell overwrites it where its geometry covers the far pass.
 		bool OpaqueFirstPass = RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && !RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE);
 		bool SceneSideChannel = TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear;
 		// ShaderProg: only our override writes COLOR1, and the menu can load or unload it at runtime.
 		bool WritesSideChannel = Bark ? Bark->WritesRelief && OpaqueFirstPass : PixelShader->ShaderProg &&
-			((PixelShader->isPOMShadowWriter && OpaqueFirstPass) ||
+			(((PixelShader->isPOMShadowWriter || PixelShader->isDistantWaterWriter) && OpaqueFirstPass) ||
 			 (PixelShader->isPOMShadowBlender && TheShaderManager->POMDepthBlendable) ||
 			 (PixelShader->isActorNormalWriter && OpaqueFirstPass && TheShadowManager->IsActorNormalDraw(Geometry)));
 		TheShaderManager->BindPOMDepth(SceneSideChannel && WritesSideChannel);

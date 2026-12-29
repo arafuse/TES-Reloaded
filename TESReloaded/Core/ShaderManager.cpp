@@ -343,6 +343,8 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowFadeData;
 	else if (!strcmp(Name, "TESR_FarTerrainShadowTransform"))
 		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.FarTerrainTransform;
+	else if (!strcmp(Name, "TESR_FarTerrainShadowTransformPrev"))
+		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.FarTerrainTransformPrev;
 	else if (!strcmp(Name, "TESR_FarTerrainShadowData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.FarTerrainData;
 	else if (!strcmp(Name, "TESR_PointLightPosition"))

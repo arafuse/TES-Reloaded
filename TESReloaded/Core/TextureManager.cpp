@@ -64,6 +64,9 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 		case TextureRecordType_FarTerrainShadowMap:
 			Texture = FarTerrainShadow::Texture();
 			break;
+		case TextureRecordType_FarTerrainShadowMapPrev:
+			Texture = FarTerrainShadow::PreviousTexture();
+			break;
 		case TextureRecordType_OrthoMapBuffer:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 			break;
@@ -310,6 +313,14 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
 						Type = TextureRecordType_ShadowMapBufferSkin;
 						strcpy(Filename, WordShadowMapBufferSkin);
+					}
+				}
+				// Before WordFarTerrainShadowMap, which is a prefix of it.
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordFarTerrainShadowMapPrev);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_FarTerrainShadowMapPrev;
+						strcpy(Filename, WordFarTerrainShadowMapPrev);
 					}
 				}
 				if (!Type) {

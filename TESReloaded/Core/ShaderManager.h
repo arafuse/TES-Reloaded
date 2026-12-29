@@ -94,7 +94,10 @@ struct ShaderConstants {
 		D3DXVECTOR4		ShadowFadeData;
 		/// TESR_FarTerrainShadowTransform: absolute world position to the far-terrain shadow map's clip space.
 		D3DXMATRIX		FarTerrainTransform;
-		/// TESR_FarTerrainShadowData: x = strength, 0 while there is no usable map. y/z/w unused.
+		/// TESR_FarTerrainShadowTransformPrev: the same for the map before the last redraw. Read while z below is < 1.
+		D3DXMATRIX		FarTerrainTransformPrev;
+		/// TESR_FarTerrainShadowData: x = strength in the haze, with the horizon fade; y = strength on distant
+		/// land, without it (both 0 while there is no landscape to draw), z = blend from the previous map to the current one (1 = done), w = texel size in UV.
 		D3DXVECTOR4		FarTerrainData;
 	};
 

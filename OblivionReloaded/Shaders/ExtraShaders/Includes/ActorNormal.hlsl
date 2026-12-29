@@ -1,7 +1,8 @@
 // Actor smooth-normal side channel. Actor base passes write (clip.w, encoded world normal) into
 // TESR_POMDepthBuffer on render target 1; the point-shadow pass reads it back so its weighting uses
 // the smooth normal the engine lit the actor with instead of a flat normal rebuilt from depth.
-// The buffer's second float is shared with the POM writers: > 0 = relief view depth, 0 = empty,
+// The buffer's second float is shared with the POM writers: > 0 = relief view depth, 0 = empty
+// (or, with a first float above 0, distant water at that distance from the camera: WATER012.pso),
 // < 0 = an actor normal, packed as -(1 + a * 4096 + b) with a, b the 12-bit octahedral coordinates.
 // Every value stays below 2^24, so the packing is exact in fp32.
 

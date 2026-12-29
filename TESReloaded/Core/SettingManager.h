@@ -404,9 +404,11 @@ struct SettingsShadowStruct {
 		ExcludedFormsList	ExcludedForms;
 	};
 
-	/// [FarTerrain]: the shadow map of the distant landscape, read by the VolumetricLight effect.
+	/// [FarTerrain]: the shadow map of the distant landscape, read by the VolumetricLight and
+	/// ShadowsExteriors effects.
 	struct FarTerrainStruct {
-		float				Strength;			// share of the light that distant mountains block, 0..1 (0 = off)
+		float				Strength;			// share of the haze's light that distant mountains block, 0..1 (0 = off)
+		float				GroundStrength;		// strength of the shadows distant land casts on itself, 0..1 (0 = off)
 		int					ShadowMapSize;		// pixels; 0 = never created. Read at startup only
 		float				ShadowMapRadius;	// game units covered on each side of the player
 	};
