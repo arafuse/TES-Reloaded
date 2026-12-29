@@ -439,7 +439,7 @@ struct SettingsShadowStruct {
 	ExteriorsStruct		Exteriors;
 	PointStruct			Point;
 
-	// Weather-driven darkness tiers for exterior sun shadows: ExteriorsAlt = cloudy, ExteriorsPrecip = rainy/snowy.
+	// Weather-driven darkness tiers for exterior sun shadows: ExteriorsAlt = overcast, ExteriorsPrecip = rainy/snowy.
 	// Full ExteriorsStruct copies (not just a Darkness float) so SelectExteriorShadowSettings can swap the
 	// whole config in one call; only .Darkness differs from the base Exteriors struct.
 	ExteriorsStruct		ExteriorsAlt;

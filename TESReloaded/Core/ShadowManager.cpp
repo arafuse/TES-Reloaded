@@ -2991,16 +2991,21 @@ void ShadowManager::RenderSkinnedGeo(NiGeometry* Geo, D3DXVECTOR4* ShadowData) {
 }
 
 
+/// Cloudy-class weathers with a sun glare (0-255) below this are overcast. Overcast and fog records stay at
+/// 50 or less, sunny ones with clouds start around 90.
+static const UInt8 kOvercastMaxSunGlare = 64;
+
 // Three weather-driven darkness tiers (INI [Exteriors] Darkness/DarknessCloudy/DarknessPrecipitation):
-// clear (Pleasant/None) is darkest, Cloudy is lighter, Rainy/Snow is lightest. weatherType is a bitmask
-// (see TESWeather::WeatherType), so test with & rather than equality; precipitation takes priority over
-// cloudy if a weather record somehow sets both bits.
+// clear is darkest, overcast is lighter, Rainy/Snow is lightest. weatherType is a bitmask (see
+// TESWeather::WeatherType), so test with & rather than equality; precipitation takes priority over
+// cloudy if a weather record somehow sets both bits. The Cloudy class covers both sunny weather with
+// broken clouds and fully overcast or foggy weather, so only a hidden sun (low glare) counts as overcast.
 SettingsShadowStruct::ExteriorsStruct* ShadowManager::SelectExteriorShadowSettings() {
 	TESWeather* currentWeather = Tes->sky->firstWeather;
 	UInt32 weatherType = currentWeather->weatherType;
 	if (weatherType & (TESWeather::WeatherType::kType_Rainy | TESWeather::WeatherType::kType_Snow))
 		return &TheSettingManager->SettingsShadows.ExteriorsPrecip;
-	if (weatherType & TESWeather::WeatherType::kType_Cloudy)
+	if ((weatherType & TESWeather::WeatherType::kType_Cloudy) && currentWeather->sunGlare < kOvercastMaxSunGlare)
 		return &TheSettingManager->SettingsShadows.ExteriorsAlt;
 	return &TheSettingManager->SettingsShadows.Exteriors;
 }
