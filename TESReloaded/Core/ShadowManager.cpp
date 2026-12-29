@@ -2630,10 +2630,11 @@ void ShadowManager::RenderPointShadows() {
 	PublishPointLightConstants();
 
 	D3DXVECTOR4* PointData = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
-	// Strength scale, blended toward [Point] FogStrength under volumetric fog
-	// so fogged torch shadows stop reading black.
+	// [Point] Strength, scaled toward FogStrength under volumetric fog so fogged torch shadows stop
+	// reading black.
 	float FogWeight = TheSettingManager->SettingsMain.Effects.VolumetricFog ? TheShaderManager->ShaderConst.VolumetricFog.Data.w : 0.0f;
-	PointData->x = std::lerp(1.0f, TheSettingManager->SettingsShadows.Point.FogStrength, FogWeight);
+	const SettingsShadowStruct::PointStruct& PointSettings = TheSettingManager->SettingsShadows.Point;
+	PointData->x = PointSettings.Strength * std::lerp(1.0f, PointSettings.FogStrength, FogWeight);
 	// Unused since darkness became light-derived, but a stale compiled
 	// ShadowsPoint.fx still reads .y; 1.0 degrades it to no point shadows.
 	PointData->y = 1.0f;

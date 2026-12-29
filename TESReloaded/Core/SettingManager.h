@@ -419,7 +419,8 @@ struct SettingsShadowStruct {
 		float				MaxDistance;		// max light distance from player to cast shadows
 		float				Bias;				// depth bias in normalized cube distance (scales with light radius)
 		float				FadeTime;			// seconds a slot takes to fade its shadow in or out (0 = snap)
-		float				FogStrength;		// shadow strength multiplier under full volumetric fog (1 = unchanged, 0 = none)
+		float				Strength;			// fraction of a lamp's own light its shadow removes, 0..1 (above 1 would remove other lights' share)
+		float				FogStrength;		// multiplies Strength under full volumetric fog (1 = unchanged, 0 = none)
 		bool				UseInstancing;		// [Point] UseInstancing: draw a cube face's repeated opaque meshes in one call each
 		bool				ViewCull;			// [Point] ViewCull: cubes rebaked every frame skip casters whose shadow cannot reach the view
 		bool				ActorsEveryFrame;	// [Point] ActorsEveryFrame: rebake every cube with an actor in reach each frame

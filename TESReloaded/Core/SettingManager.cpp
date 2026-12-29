@@ -1478,6 +1478,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Point.Bias = atof(value);
 	GetPrivateProfileStringA("Point", "FadeTime", "0.5", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.FadeTime = atof(value);
+	GetPrivateProfileStringA("Point", "Strength", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.Point.Strength = std::clamp((float)atof(value), 0.0f, 1.0f);
 	GetPrivateProfileStringA("Point", "FogStrength", "0.5", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.FogStrength = std::clamp((float)atof(value), 0.0f, 1.0f);
 	SettingsShadows.Point.UseInstancing = GetPrivateProfileIntA("Point", "UseInstancing", 1, Filename);
@@ -1903,6 +1905,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Point", "MaxDistance", ToString(Point->MaxDistance).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "Bias", ToString(Point->Bias).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "FadeTime", ToString(Point->FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Strength", ToString(Point->Strength).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "FogStrength", ToString(Point->FogStrength).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "UseInstancing", ToString(Point->UseInstancing).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "ViewCull", ToString(Point->ViewCull).c_str(), Filename);
@@ -2717,6 +2720,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["MaxDistance"] = Point->MaxDistance;
 				Settings["Bias"] = Point->Bias;
 				Settings["FadeTime"] = Point->FadeTime;
+				Settings["Strength"] = Point->Strength;
 				Settings["FogStrength"] = Point->FogStrength;
 				Settings["UseInstancing"] = Point->UseInstancing;
 				Settings["ViewCull"] = Point->ViewCull;
@@ -3748,6 +3752,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					Point->Bias = Value;
 				else if (!strcmp(Setting, "FadeTime"))
 					Point->FadeTime = Value;
+				else if (!strcmp(Setting, "Strength"))
+					Point->Strength = std::clamp(Value, 0.0f, 1.0f);
 				else if (!strcmp(Setting, "FogStrength"))
 					Point->FogStrength = std::clamp(Value, 0.0f, 1.0f);
 				else if (!strcmp(Setting, "UseInstancing"))
