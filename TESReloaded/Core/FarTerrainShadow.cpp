@@ -35,12 +35,23 @@ static void CollectPieces(NiAVObject* Object) {
 	}
 }
 
-/// Changes whenever a landscape piece is loaded, unloaded or replaced.
+static bool HasEngineBuffers(NiGeometry* Geo) {
+	return Geo->geomData->BuffData && Geo->shader;
+}
+
+static bool HasSystemVertices(NiGeometry* Geo) {
+	NiTriShapeData* Data = (NiTriShapeData*)Geo->geomData;
+	return Data->Vertex && Data->Triangles && Data->NumTriangles;
+}
+
+/// Changes whenever a landscape piece is loaded, unloaded or replaced, or becomes drawable: right after a
+/// load, some pieces have neither buffers nor vertices yet.
 static UInt32 Fingerprint() {
 	UInt32 Hash = 2166136261u;
 	for (NiGeometry* Geo : Pieces) {
 		const NiPoint3& Pos = Geo->m_worldTransform.pos;
-		UInt32 Words[] = { (UInt32)Geo, (UInt32)Geo->geomData, (UInt32)(int)Pos.x, (UInt32)(int)Pos.y };
+		UInt32 Words[] = { (UInt32)Geo, (UInt32)Geo->geomData, (UInt32)(int)Pos.x, (UInt32)(int)Pos.y,
+			(UInt32)(HasEngineBuffers(Geo) || HasSystemVertices(Geo)) };
 		for (UInt32 Word : Words) Hash = (Hash ^ Word) * 16777619u;
 	}
 	return Hash;
@@ -58,7 +69,7 @@ static bool DrawPiece(IDirect3DDevice9* Device, NiGeometry* Geo) {
 	World._42 = Geo->m_worldTransform.pos.y - BakedCenter[1];
 	World._43 = Geo->m_worldTransform.pos.z - BakedCenter[2] - kSink;
 
-	if (Buffers && Geo->shader) {
+	if (HasEngineBuffers(Geo)) {
 		TheRenderManager->PackGeometryBuffer(Buffers, Data, NULL, Geo->shader->ShaderDeclaration);
 		TheShadowManager->SetupGeoStreams(Buffers);
 		TheShadowManager->ShadowMapVertex->SetCT();
@@ -66,7 +77,7 @@ static bool DrawPiece(IDirect3DDevice9* Device, NiGeometry* Geo) {
 		TheShadowManager->DrawGeoArrays(Buffers, Buffers->PrimitiveType, Buffers->VertCount);
 		return true;
 	}
-	if (!Data->Vertex || !Data->Triangles || !Data->NumTriangles) return false;
+	if (!HasSystemVertices(Geo)) return false;
 	TheRenderManager->renderState->SetFVF(D3DFVF_XYZ, false);
 	TheShadowManager->ShadowMapVertex->SetCT();
 	TheShadowManager->ShadowMapPixel->SetCT();
