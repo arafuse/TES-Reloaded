@@ -154,7 +154,7 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.AnisotropicFilter = GetPrivateProfileIntA("Main", "AnisotropicFilter", 16, Filename);
 	GetPrivateProfileStringA("Main", "FarPlaneDistance", "400000.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.FarPlaneDistance = atof(value);
-	SettingsMain.Main.NearShellEnabled = GetPrivateProfileIntA("Main", "NearShellEnabled", 1, Filename);
+	SettingsMain.Main.NearShellEnabled = GetPrivateProfileIntA("Main", "NearShellEnabled", 0, Filename);
 	GetPrivateProfileStringA("Main", "NearShellBoundary", "50.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.NearShellBoundary = atof(value);
 	// Fraction of each screen axis the volumetric-light ray-march covers; clamped
