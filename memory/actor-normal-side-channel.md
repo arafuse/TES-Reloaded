@@ -16,7 +16,8 @@ flat ground bias — see [[shadow-bias-world-units]].
 `SUN_SHADOW_DEBUG 1` tints marked pixels green (0 is byte-identical to no debug code).
 
 **Encoding** (`ExtraShaders/Includes/ActorNormal.hlsl`): `TESR_POMDepthBuffer` (G32R32F, RT1)
-`x` = clip.w of the writer, `y` > 0 POM relief depth, 0 empty, < 0 actor normal packed as
+`x` = clip.w of the writer, `y` > 0 POM relief depth, 0 empty (or distant water when `x` > 0, then the
+camera distance; [[far-terrain-shadow-map]]), < 0 actor normal packed as
 `-(1 + a*4096 + b)` with 12-bit octahedral a, b (exact in fp32, worst error ~0.06°).
 `DecodeActorNormal` accepts it only when `abs(x - depth) < depth*0.001`, with the GEOMETRIC depth.
 The sun pass and `reliefDepth` only take `y > 0` as relief.
