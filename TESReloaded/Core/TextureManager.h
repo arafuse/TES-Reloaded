@@ -16,6 +16,7 @@
 #define WordShadowMapBufferSkin "TESR_ShadowMapBufferSkin"
 #define WordShadowMapBufferNearPrev "TESR_ShadowMapBufferNearPrev"
 #define WordShadowMapBufferFarPrev "TESR_ShadowMapBufferFarPrev"
+#define WordFarTerrainShadowMap "TESR_FarTerrainShadowMap"
 #define WordOrthoMapBuffer "TESR_OrthoMapBuffer"
 #define WordShadowCubeMapBuffer0 "TESR_ShadowCubeMapBuffer0"
 #define WordShadowCubeMapBuffer1 "TESR_ShadowCubeMapBuffer1"
@@ -37,6 +38,7 @@ enum TextureRecordType {
 	TextureRecordType_ShadowMapBufferSkin,
 	TextureRecordType_ShadowMapBufferNearPrev,
 	TextureRecordType_ShadowMapBufferFarPrev,
+	TextureRecordType_FarTerrainShadowMap,
 	TextureRecordType_OrthoMapBuffer,
 	TextureRecordType_ShadowCubeMapBuffer0,
 	TextureRecordType_ShadowCubeMapBuffer1,

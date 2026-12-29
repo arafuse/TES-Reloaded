@@ -1,4 +1,5 @@
 #include "GrassTrail.h"
+#include "FarTerrainShadow.h"
 #define WordSampler2D "sampler2D"
 #define WordSampler3D "sampler3D"
 #define WordSamplerCUBE "samplerCU"
@@ -59,6 +60,9 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 			break;
 		case TextureRecordType_ShadowMapBufferFar:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapFar];
+			break;
+		case TextureRecordType_FarTerrainShadowMap:
+			Texture = FarTerrainShadow::Texture();
 			break;
 		case TextureRecordType_OrthoMapBuffer:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapOrtho];
@@ -306,6 +310,13 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
 						Type = TextureRecordType_ShadowMapBufferSkin;
 						strcpy(Filename, WordShadowMapBufferSkin);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordFarTerrainShadowMap);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_FarTerrainShadowMap;
+						strcpy(Filename, WordFarTerrainShadowMap);
 					}
 				}
 				if (!Type) {

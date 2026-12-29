@@ -10,6 +10,7 @@
 #include "TreeCollision.h"
 #include "OcclusionCulling.h"
 #include "LightMerge.h"
+#include "FarTerrainShadow.h"
 #endif
 #if defined(NEWVEGAS)
 #define RenderStateArgs 0, 0
@@ -483,6 +484,7 @@ ShadowManager::ShadowManager() {
 	LoadShadowShaders(Device);
 	CreateShadowMapSurfaces(Device, ShadowsExteriors);
 	CreateCubeMapSurfaces(Device, ShadowCubeMapSize);
+	FarTerrainShadow::Create(Device);
 
 	ShadowCubeMapViewPort = { 0, 0, ShadowCubeMapSize, ShadowCubeMapSize, 0.0f, 1.0f };
 	for (int i = 0; i < PointLightMax; i++) {
@@ -1811,6 +1813,7 @@ void ShadowManager::RenderExteriorShadows() {
 	// The fade clock only advances with sun, so end any crossfade on sunless
 	// frames rather than resume it against maps from before the gap.
 	if (!DoSun) {
+		FarTerrainShadow::Disable();
 		StaticFadeT = 1.0f;
 		Regions[0].PrevValid = Regions[1].PrevValid = false;
 		TheShaderManager->ShaderConst.ShadowMap.ShadowFadeData.x = 1.0f;
@@ -1852,6 +1855,7 @@ void ShadowManager::RenderExteriorShadows() {
 
 	if (DoSun) {
 		D3DXVECTOR4* SunDir = &TheShaderManager->ShaderConst.ShadowMap.ShadowLightDir;
+		FarTerrainShadow::Update(TheRenderManager->device);
 		// Before any bake, so the bakes and composites in this frame agree on where trees are drawn.
 		UpdateDynamicTreeRegions(ShadowsExteriors);
 		// Never-baked regions bake at once so they are never sampled unbaked. In

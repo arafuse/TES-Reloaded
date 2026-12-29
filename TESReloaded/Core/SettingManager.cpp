@@ -1459,6 +1459,13 @@ void SettingManager::LoadSettings() {
 	GetPrivateProfileStringA("Exteriors", "BiasMaxSlope", "4.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.BiasMaxSlope = atof(value);
 
+	GetPrivateProfileStringA("FarTerrain", "Strength", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.Strength = std::clamp((float)atof(value), 0.0f, 1.0f);
+	SettingsShadows.FarTerrain.ShadowMapSize = GetPrivateProfileIntA("FarTerrain", "ShadowMapSize", 2048, Filename);
+	if (SettingsShadows.FarTerrain.ShadowMapSize) SettingsShadows.FarTerrain.ShadowMapSize = std::clamp(SettingsShadows.FarTerrain.ShadowMapSize, 256, 4096);
+	GetPrivateProfileStringA("FarTerrain", "ShadowMapRadius", "65536.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp((float)atof(value), 8192.0f, 200000.0f);
+
 	// One [Point] section drives point-light shadows in interiors and exteriors.
 	SettingsShadows.Point.Enabled = GetPrivateProfileIntA("Point", "Enabled", 1, Filename);
 	SettingsShadows.Point.UsePostProcessing = GetPrivateProfileIntA("Point", "UsePostProcessing", 1, Filename);
@@ -1894,6 +1901,8 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("ExteriorsFar", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "Strength", ToString(SettingsShadows.FarTerrain.Strength).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "ShadowMapRadius", ToString(SettingsShadows.FarTerrain.ShadowMapRadius).c_str(), Filename);
 			SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
 			WritePrivateProfileStringA("Point", "Enabled", ToString(Point->Enabled).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "UsePostProcessing", ToString(Point->UsePostProcessing).c_str(), Filename);
@@ -2291,7 +2300,8 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			Sections[2] = "ExteriorsFar";
 			Sections[3] = "ExteriorsSkin";
 			Sections[4] = "ExteriorsOrtho";
-			Sections[5] = "Point";
+			Sections[5] = "FarTerrain";
+			Sections[6] = "Point";
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			int index = 0;
@@ -2707,6 +2717,10 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["AlphaEnabled"] = SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 				Settings["ShadowMapRadius"] = SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 				Settings["OcclusionBias"] = SettingsShadows.Exteriors.OrthoOcclusionBias;
+			}
+			else if (!strcmp(Section, "FarTerrain")) {
+				Settings["Strength"] = SettingsShadows.FarTerrain.Strength;
+				Settings["ShadowMapRadius"] = SettingsShadows.FarTerrain.ShadowMapRadius;
 			}
 			else if (!strcmp(Section, "Point")) {
 				SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
@@ -3709,6 +3723,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho] = Value;
 				else if (!strcmp(Setting, "OcclusionBias"))
 					SettingsShadows.Exteriors.OrthoOcclusionBias = Value;
+			}
+			else if (!strcmp(Section, "FarTerrain")) {
+				if (!strcmp(Setting, "Strength"))
+					SettingsShadows.FarTerrain.Strength = std::clamp(Value, 0.0f, 1.0f);
+				else if (!strcmp(Setting, "ShadowMapRadius"))
+					SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp(Value, 8192.0f, 200000.0f);
 			}
 			else if (!strcmp(Section, "ExteriorsNear")) {
 				if (!strcmp(Setting, "Enabled"))

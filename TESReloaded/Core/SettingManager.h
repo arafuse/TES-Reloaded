@@ -404,6 +404,13 @@ struct SettingsShadowStruct {
 		ExcludedFormsList	ExcludedForms;
 	};
 
+	/// [FarTerrain]: the shadow map of the distant landscape, read by the VolumetricLight effect.
+	struct FarTerrainStruct {
+		float				Strength;			// share of the light that distant mountains block, 0..1 (0 = off)
+		int					ShadowMapSize;		// pixels; 0 = never created. Read at startup only
+		float				ShadowMapRadius;	// game units covered on each side of the player
+	};
+
 	// Unified point-light shadow settings: one section governing both interiors and exteriors
 	// (the point system behaves identically in both — no weather tiers, no per-location profiles).
 	struct PointStruct {
@@ -435,6 +442,7 @@ struct SettingsShadowStruct {
 	// whole config in one call; only .Darkness differs from the base Exteriors struct.
 	ExteriorsStruct		ExteriorsAlt;
 	ExteriorsStruct		ExteriorsPrecip;
+	FarTerrainStruct	FarTerrain;
 };
 
 struct SettingsWaterStruct {

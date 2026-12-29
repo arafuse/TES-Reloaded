@@ -14,6 +14,7 @@ float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_WorldTransform;
 float4x4 TESR_ShadowCameraToLightTransformNear;
 float4x4 TESR_ShadowCameraToLightTransformFar;
+float4x4 TESR_FarTerrainShadowTransform;
 float4x4 TESR_ProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4 TESR_ReciprocalResolution;
@@ -21,6 +22,7 @@ float4 TESR_CameraPosition;
 float4 TESR_ShadowData;
 float4 TESR_ShadowBiasDeferred;
 float4 TESR_ShadowLightDir;
+float4 TESR_FarTerrainShadowData;
 float4 TESR_WaterSettings;
 float4 TESR_GameTime;
 float4 TESR_Tick;
@@ -100,6 +102,14 @@ sampler2D TESR_ShadowMapBufferFar : register(s4) = sampler_state
     MAGFILTER = LINEAR;
     MINFILTER = LINEAR;
     MIPFILTER = LINEAR;
+};
+sampler2D TESR_FarTerrainShadowMap : register(s5) = sampler_state
+{
+    ADDRESSU = CLAMP;
+    ADDRESSV = CLAMP;
+    MAGFILTER = POINT;
+    MINFILTER = POINT;
+    MIPFILTER = POINT;
 };
 
 static const float4x4 DITHER_PATTERN = { 0.0f, 0.5f, 0.125f, 0.625f, 0.75f, 0.22f, 0.875f, 0.375f, 0.1875f, 0.6875f, 0.0625f, 0.5625f, 0.9375f, 0.4375f, 0.8125f, 0.3125f };
@@ -300,6 +310,17 @@ float GetLightAmount(float4 ShadowPos, float4 ShadowPosFar)
     return Lookup(ShadowPos, float2(0, 0));
 }
 
+// Share of the sun or moon that distant mountains leave at an absolute world position. Kept apart from
+// GetLightAmount because the AccumCutOff fade must not apply to it.
+float FarTerrainLight(float3 position)
+{
+    float3 mapPos = mul(float4(position, 1.0f), TESR_FarTerrainShadowTransform).xyz;
+    float occluder = tex2Dlod(TESR_FarTerrainShadowMap, float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f)).r;
+    if (OutsideShadowMap(mapPos))
+        return 1.0f;
+    return occluder < mapPos.z ? 1.0f - TESR_FarTerrainShadowData.x : 1.0f;
+}
+
 float flowNoise(float3 uvw)
 {
     float blended = noise(uvw * 4.0);
@@ -473,6 +494,7 @@ float4 VolumetricLight(VSOUT IN) : COLOR0
         float4 ShadowFar = mul(float4(currentPosition, 1.0f), ShadowFarCombined);
         float4 cpos = float4(currentPosition + shadowCameraVector, 1.0f);
         Shadow = GetLightAmount(ShadowNear, ShadowFar);
+        float terrainLight = FarTerrainLight(currentPosition);
 
         float3 noisePosition = (noiseCurrentPosition.xyz / 1500.0f);
         noisePosition -= fogDirection;
@@ -490,11 +512,11 @@ float4 VolumetricLight(VSOUT IN) : COLOR0
 
         if (Shadow >= 1.0f)
         {
-            accumLight += ((ComputeScatteringClamped(lightDotView, scatterFog.x, scatterCeiling).xxx * lightColor) + fog) * heightTransition;
+            accumLight += ((ComputeScatteringClamped(lightDotView, scatterFog.x, scatterCeiling).xxx * lightColor * terrainLight) + fog) * heightTransition;
         }
         else
         {
-            accumLight += ((shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(cpos, TESR_CameraPosition.xyz)))) + fog) * heightTransition;
+            accumLight += ((shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(cpos, TESR_CameraPosition.xyz))) * terrainLight) + fog) * heightTransition;
         }
         
         currentPosition += step;

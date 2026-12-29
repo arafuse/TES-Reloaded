@@ -92,6 +92,10 @@ struct ShaderConstants {
 		// current one). 1 means no crossfade is in flight, which is the steady state and the value
 		// the apply shader branches on to skip the previous map set entirely. y/z/w unused.
 		D3DXVECTOR4		ShadowFadeData;
+		/// TESR_FarTerrainShadowTransform: absolute world position to the far-terrain shadow map's clip space.
+		D3DXMATRIX		FarTerrainTransform;
+		/// TESR_FarTerrainShadowData: x = strength, 0 while there is no usable map. y/z/w unused.
+		D3DXVECTOR4		FarTerrainData;
 	};
 
 	struct PointLightStruct {
