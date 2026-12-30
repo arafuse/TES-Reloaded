@@ -512,7 +512,16 @@ public:
 	/// Runs the effect chain in place on the engine's tone-mapped SDR image. The default order.
 	void					RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
-	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
+	/// Sun and point shadow apply, run mid-scene before the first near-water draw. Shell runs it again over
+	/// the near shell, from its own depth. Blended runs it again over only the surfaces drawn since
+	/// BeginBlendedShadows, in the pass Shell names.
+	void					RenderShadowsMidScene(bool Shell = false, bool Blended = false);
+	/// Snapshots the depth before a sorted list's depth-writing blended surfaces (hair, thatch edges) are
+	/// drawn. False when no shadow effect could shade them; draw the list as usual then.
+	bool					BeginBlendedShadows();
+	/// Shadows the surfaces drawn since BeginBlendedShadows. Must run before anything that writes no depth
+	/// (mist, particles) is drawn over them.
+	void					EndBlendedShadows();
 	/// Runs once per main pass, right before the engine draws its first back-to-front sorted
 	/// (alpha-blended) list: every opaque draw, grass and near water are in by then, and no mist,
 	/// particle or other transparent draw yet. Applies the shadows if no near water did, then the
@@ -666,6 +675,7 @@ public:
 	IDirect3DVertexBuffer9*	EffectVertex;
 	// Near-shell depth flatten. All of it is built on first use and left NULL when the shell never
 	// runs, so a disabled shell costs neither the full-screen INTZ surface nor the shader loads.
+	IDirect3DTexture9*		BlendedBaseDepthTexture;	///< Depth resolved by BeginBlendedShadows; created on first use
 	IDirect3DTexture9*		ShellMaskTexture;			// post-shell depth resolve = the shell's coverage mask
 	IDirect3DSurface9*		ShellFlattenDepthSurface;	// level 0 of RenderManager::DepthTexture, bound as the target
 	IDirect3DSurface9*		ShellFlattenPreWaterSurface;// level 0 of RenderManager::DepthTexturePreWater, ditto

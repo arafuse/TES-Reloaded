@@ -1242,6 +1242,7 @@ ShaderManager::ShaderManager() {
 	InMainScenePass = false;
 	GrassCollisionSourceCount = 0;
 	EffectVertex = NULL;
+	BlendedBaseDepthTexture = NULL;
 	ShellMaskTexture = NULL;
 	ShellFlattenDepthSurface = NULL;
 	ShellFlattenPreWaterSurface = NULL;
@@ -3893,14 +3894,14 @@ static bool CanBlendIntoSurface(IDirect3DSurface9* Surface) {
 
 }
 
-// Points an effect's TESR_DepthBufferPreWater samplers at ShellDepth, for the shadow apply over the
-// near shell. Called after SetCT; the caller's state block restores the bindings.
-static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) {
+// Points an effect's samplers of Texture at Replacement, for the shadow applies that read another
+// depth. Called after SetCT; the caller's state block restores the bindings.
+static void ReplaceEffectTexture(EffectRecord* Effect, IDirect3DTexture9* Texture, IDirect3DTexture9* Replacement) {
 
 	for (UInt32 c = 0; c < Effect->TextureShaderValuesCount; c++) {
 		ShaderValue* Value = &Effect->TextureShaderValues[c];
-		if (Value->Texture && Value->Texture->Texture == TheRenderManager->DepthTexturePreWater)
-			TheRenderManager->device->SetTexture(Value->RegisterIndex, ShellDepth);
+		if (Value->Texture && Value->Texture->Texture == Texture)
+			TheRenderManager->device->SetTexture(Value->RegisterIndex, Replacement);
 	}
 
 }
@@ -3910,6 +3911,14 @@ static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) 
 static bool OutputsShadowFactor(EffectRecord* Effect) {
 
 	return Effect && Effect->Effect && Effect->Effect->GetParameterByName(NULL, "ShadowOutputsFactor") != NULL;
+
+}
+
+// True for a shadow effect that can restrict itself to blended surfaces (see ShadowMasksBlended in
+// ShadowsExteriors.fx.hlsl). A stale compiled effect would shade the whole scene a second time.
+static bool MasksBlendedSurfaces(EffectRecord* Effect) {
+
+	return OutputsShadowFactor(Effect) && Effect->Effect->GetParameterByName(NULL, "ShadowMasksBlended") != NULL;
 
 }
 
@@ -3929,7 +3938,10 @@ static bool OutputsShadowFactor(EffectRecord* Effect) {
 // pixels sit at ShellDepth.ClearDepth and pass the sky guard unchanged. The shell run never copies to
 // TESR_RenderedBuffer, which still serves the far water: CaptureShellRenderedBuffer refreshes it
 // over the shell's coverage straight after.
-void ShaderManager::RenderShadowsMidScene(bool Shell) {
+//
+// Blended surfaces that write depth (hair, thatch edges) draw after either run, so they get their own
+// (Blended): it reads a fresh resolve and skips every pixel still at BlendedBaseDepthTexture's depth.
+void ShaderManager::RenderShadowsMidScene(bool Shell, bool Blended) {
 
 	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && ShadowsExteriorsEffect && Player->GetWorldSpace();
 	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing && ShadowsPointEffect
@@ -3959,11 +3971,12 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 		if (PointMultiplies) DoPoint = false;
 		if (!DoSun && !DoPoint) { SceneRT->Release(); return; }
 	}
-	if (Shell) {
+	bool OwnDepth = Shell || Blended;
+	if (OwnDepth) {
 		// The copy path would overwrite the far water's TESR_RenderedBuffer.
-		DoSun = SunMultiplies;
-		DoPoint = PointMultiplies;
-		if ((!DoSun && !DoPoint) || !RenderManager::ShellActive || !CreateShellMask()) { SceneRT->Release(); return; }
+		DoSun = SunMultiplies && (!Blended || MasksBlendedSurfaces(ShadowsExteriorsEffect));
+		DoPoint = PointMultiplies && (!Blended || MasksBlendedSurfaces(ShadowsPointEffect));
+		if ((!DoSun && !DoPoint) || (Shell && !RenderManager::ShellActive) || !CreateShellMask()) { SceneRT->Release(); return; }
 		TheRenderManager->ResolveDepthInto(ShellMaskTexture);
 	}
 	if (!CaptureDeviceState()) { SceneRT->Release(); return; }
@@ -3987,6 +4000,7 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	// below the clear value) drops the shell's last ULPs before M, a visible unshadowed seam on surfaces
 	// crossing it. Untouched pixels read back the clear value exactly.
 	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellDepth.ClearDepth : 0.9999f;
+	ShaderConst.ShadowPoint.ApplyData.y = Blended ? 1.0f : 0.0f;
 	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -4013,11 +4027,12 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 			if (!SunMultiplies) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, SunMultiplies);
 			ShadowsExteriorsEffect->SetCT();
-			if (Shell) BindShellDepth(ShadowsExteriorsEffect, ShellMaskTexture);
+			if (OwnDepth) ReplaceEffectTexture(ShadowsExteriorsEffect, TheRenderManager->DepthTexturePreWater, ShellMaskTexture);
+			if (Blended) ReplaceEffectTexture(ShadowsExteriorsEffect, TheRenderManager->DepthTexture, BlendedBaseDepthTexture);
 			ShadowsExteriorsEffect->Render(Device, SceneRT, RenderedSurface, false, NULL, !SunMultiplies);
 			InSync = !SunMultiplies;
 		}
-		if (!Shell) {
+		if (!OwnDepth) {
 			FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
 			// The probe writes raw visibility into its own target; blending would scale it.
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -4043,7 +4058,8 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, PointMultiplies);
 			ShadowsPointEffect->SetCT();
-			if (Shell) BindShellDepth(ShadowsPointEffect, ShellMaskTexture);
+			if (OwnDepth) ReplaceEffectTexture(ShadowsPointEffect, TheRenderManager->DepthTexturePreWater, ShellMaskTexture);
+			if (Blended) ReplaceEffectTexture(ShadowsPointEffect, TheRenderManager->DepthTexture, BlendedBaseDepthTexture);
 			ShadowsPointEffect->Render(Device, SceneRT, RenderedSurface, false, Desc.MultiSampleType == D3DMULTISAMPLE_NONE ? &Region : NULL, !PointMultiplies);
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 			if (HavePrev) Device->SetScissorRect(&PrevScissor);
@@ -4051,7 +4067,7 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 		}
 	}
 	// The near water refracts TESR_RenderedBuffer, so it must hold the shadowed scene.
-	if (!InSync && !Shell) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
+	if (!InSync && !OwnDepth) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 
 	FrameProfiler::Scope RestoreScope(FrameProfiler::Buck_MidRestore);
 	CachedStateBlock->Apply();
@@ -4063,6 +4079,38 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
 	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
 	SceneRT->Release();
+
+}
+
+bool ShaderManager::BeginBlendedShadows() {
+
+	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && Player->GetWorldSpace() && MasksBlendedSurfaces(ShadowsExteriorsEffect);
+	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing
+		&& TheShadowManager && TheShadowManager->PointSlotsShaded > 0 && MasksBlendedSurfaces(ShadowsPointEffect);
+	if (!DoSun && !DoPoint) return false;
+
+	if (!BlendedBaseDepthTexture) {
+		static bool Failed = false;
+		if (Failed) return false;
+		// Must match the depth textures ResolveDepthInto already writes (see CreateShellMask).
+		if (FAILED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_DEPTHSTENCIL, (D3DFORMAT)MAKEFOURCC('I','N','T','Z'), D3DPOOL_DEFAULT, &BlendedBaseDepthTexture, NULL))) {
+			Failed = true;
+			Logger::Log("ERROR: Cannot create the blended surface depth buffer. Hair and other blended surfaces receive no shadows.");
+			return false;
+		}
+		if (!TheRenderManager->RESZ) NvAPI_D3D9_RegisterResource(BlendedBaseDepthTexture);
+	}
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	TheRenderManager->ResolveDepthInto(BlendedBaseDepthTexture);
+	return true;
+
+}
+
+void ShaderManager::EndBlendedShadows() {
+
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	FrameProfiler::GpuShaderSegment(NULL, "(blended shadows)", "-", FrameProfiler::Seg_MidScene);
+	RenderShadowsMidScene(RenderManager::CurrentPass == RenderManager::PassNear, true);
 
 }
 

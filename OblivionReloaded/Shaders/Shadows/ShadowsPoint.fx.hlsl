@@ -13,6 +13,9 @@
 // The CPU looks this parameter up and keeps the old read-and-copy path when it is missing (a stale
 // compiled effect that still outputs colour), so keep it declared.
 bool ShadowOutputsFactor = true;
+// Likewise looked up by the CPU: a compiled effect without it ignores TESR_ShadowApplyData.y and would
+// shade the whole scene twice, so the blended surfaces then stay unshadowed.
+bool ShadowMasksBlended = true;
 
 // Removing one light's share is a multiply by (total - lost) / total, with the total from
 // SceneLightTotal.hlsl, so a shadow is never darker than the scene without its light. The total does
@@ -24,6 +27,7 @@ float4x4 TESR_ProjectionTransform;
 // Decodes the depth sampled below: (M, F) in the far pass, (n, M) when the apply runs over the near shell.
 float4x4 TESR_DepthProjectionTransform;
 float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
+// y = 1 when only the blended surfaces drawn since TESR_DepthBuffer was resolved are shaded, 0 = every pixel
 float4 TESR_ShadowPointData;      // x = shadow strength scale, z = 1 / cube map size, w = depth bias
 float4 TESR_ShadowLightLuminance; // one component per slot (x=0..w=3): luma(Diff) * Dimmer * fade
 float4 TESR_ReciprocalResolution;
@@ -40,6 +44,8 @@ samplerCUBE TESR_ShadowCubeMapBuffer1 : register(s3) = sampler_state { ADDRESSU 
 samplerCUBE TESR_ShadowCubeMapBuffer2 : register(s4) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 samplerCUBE TESR_ShadowCubeMapBuffer3 : register(s5) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_POMDepthBuffer : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+// The depth before the blended surfaces, sampled only when TESR_ShadowApplyData.y is set.
+sampler2D TESR_DepthBuffer : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
 static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
 static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
@@ -275,7 +281,8 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	// Sky guard on depth, not brightness, so sun glare on receivers is shadowed.
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
 	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
-	if (isSky) {
+	bool isMasked = TESR_ShadowApplyData.y > 0.5f && rawDepth >= tex2D(TESR_DepthBuffer, IN.UVCoord).x;
+	if (isSky || isMasked) {
 		return float4(color, 1.0f);
 	}
 

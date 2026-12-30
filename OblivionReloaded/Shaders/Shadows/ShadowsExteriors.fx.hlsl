@@ -5,6 +5,9 @@
 // The CPU looks this parameter up and keeps the old read-and-copy path when it is missing (a stale
 // compiled effect that still outputs colour), so keep it declared.
 bool ShadowOutputsFactor = true;
+// Likewise looked up by the CPU: a compiled effect without it ignores TESR_ShadowApplyData.y and would
+// shade the whole scene twice, so the blended surfaces then stay unshadowed.
+bool ShadowMasksBlended = true;
 
 // Debug view, 0 = off. 1 = tint green every pixel carrying the actor normal mark (ActorNormal.hlsl),
 // i.e. the pixels that take the actor skin bias instead of the ground one.
@@ -24,6 +27,7 @@ float4x4 TESR_ProjectionTransform;
 // Decodes the depth sampled below: (M, F) in the far pass, (n, M) when the apply runs over the near shell.
 float4x4 TESR_DepthProjectionTransform;
 float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
+// y = 1 when only the blended surfaces drawn since TESR_DepthBuffer was resolved are shaded, 0 = every pixel
 float4x4 TESR_ShadowCameraToLightTransformNear;
 float4x4 TESR_ShadowCameraToLightTransformFar;
 float4x4 TESR_ShadowCameraToLightTransformSkin;
@@ -51,16 +55,17 @@ float4x4 TESR_FarTerrainShadowTransform; // absolute world position to map clip 
 float4x4 TESR_FarTerrainShadowTransformPrev;
 float4 TESR_FarTerrainShadowData; // y = strength on distant land (0 = off), z = blend from the previous map (1 = done), w = texel size
 
-// TESR_RenderedBuffer (s0), TESR_DepthBuffer (s1) and TESR_SourceBuffer (s4) are NOT sampled by this
-// effect any more -- it outputs a factor, and the sky guard reads TESR_DepthBufferPreWater instead. They stay declared regardless, because for an
+// TESR_RenderedBuffer (s0) and TESR_SourceBuffer (s4) are NOT sampled by this effect any more -- it
+// outputs a factor. They stay declared regardless, because for an
 // EFFECT the runtime binds textures by ORDINAL, not by the declared register: EffectRecord::CreateCT
 // passes the Nth TESR_ sampler parameter's index to TextureManager::LoadTexture, which then matches
 // it against the register(sN) it parses out of this source. Deleting a sampler from the middle
 // renumbers every ordinal after it while the registers here stay put, and every later sampler binds
-// the wrong texture. Removing these three means renumbering the whole block contiguously; until that
-// is done and tested they cost three SetTexture calls a frame and nothing else.
+// the wrong texture. Removing these two means renumbering the whole block contiguously; until that
+// is done and tested they cost two SetTexture calls a frame and nothing else.
 sampler2D TESR_RenderedBuffer : register(s0) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
-sampler2D TESR_DepthBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
+// The depth before the blended surfaces, sampled only when TESR_ShadowApplyData.y is set.
+sampler2D TESR_DepthBuffer : register(s1) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_ShadowMapBufferNear : register(s2) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_ShadowMapBufferFar : register(s3) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 sampler2D TESR_SourceBuffer : register(s4) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = LINEAR; };
@@ -236,9 +241,10 @@ float4 Shadow(VSOUT IN) : COLOR0{
 	// Sky guard on depth, not brightness, so sun glare on receivers is shadowed.
 	float rawDepth = tex2D(TESR_DepthBufferPreWater, IN.UVCoord).x;
 	bool isSky = rawDepth >= TESR_ShadowApplyData.x;
-	if (isSky) {
+	bool isMasked = TESR_ShadowApplyData.y > 0.5f && rawDepth >= tex2D(TESR_DepthBuffer, IN.UVCoord).x;
+	if (isSky || isMasked) {
 #if SUN_SHADOW_DEBUG >= 2
-		return float4(1.0f, 0.2f, 1.0f, 1.0f);
+		if (!isMasked) return float4(1.0f, 0.2f, 1.0f, 1.0f);
 #endif
 		return float4(color, 1.0f);
 	}

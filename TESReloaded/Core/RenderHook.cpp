@@ -1356,10 +1356,73 @@ void GrassInstanceHook::TrackSetupGrassInstances(NiGeometry* Geometry, void* Gra
 /// Alpha-blended geometry lands in those lists (RegisterObject 0x7AD270), mist and particles included.
 static const UInt32 kRenderSortedList = 0x007ACF40;
 
+/// The part of BSShaderAccumulator that 0x7ACF40 draws from, from the last item to the first.
+struct SortedAlphaList {
+	UInt8			unk00[0x20];
+	UInt32			Count;			// 20
+	UInt32			Capacity;		// 24
+	NiGeometry**	Items;			// 28 farthest last
+	float*			Depths;			// 2C
+	UInt8			unk30[0x28];
+	UInt32			GroupCount;		// 58 grouped geometry, drawn once an item is nearer
+};
+assert(sizeof(SortedAlphaList) == 0x05C);
+
+/// Alpha at or below which a shadowed blended surface is not drawn: the value vanilla thatch edges use.
+static const UInt32 kShadowedBlendAlphaRef = 10;
+/// The current draws are the ones ShaderManager::EndBlendedShadows will shade.
+static bool DrawingShadowedBlends = false;
+
 class AccumulatorHook {
 public:
 	void TrackRenderSortedList();
+	bool RenderShadowedBlends();
 };
+
+/// ApplyShadowedBlendAlphaTest turned the alpha test on for the last draw.
+static bool ShadowedBlendTestForced = false;
+
+/// Gives a shadowed blended draw an alpha test when its mesh has none: it would write depth in its
+/// transparent gaps too, shadowing whatever shows through them. Only for the pass that writes depth, since
+/// the alpha of the additive passes after it is not opacity. Must follow the engine's own state setup.
+static void ApplyShadowedBlendAlphaTest(NiPropertyState* PropertyState) {
+
+	NiDX9RenderState* RenderState = TheRenderManager->renderState;
+	NiAlphaProperty* Alpha = PropertyState ? (NiAlphaProperty*)PropertyState->prop[NiProperty::kType_Alpha] : NULL;
+	bool HasTest = !Alpha || (Alpha->flags & NiAlphaProperty::TEST_ENABLE_MASK);
+	bool Force = !HasTest && RenderState->GetRenderState(D3DRS_ZWRITEENABLE) && RenderState->GetRenderState(D3DRS_ALPHABLENDENABLE) &&
+		RenderState->GetRenderState(D3DRS_SRCBLEND) == D3DBLEND_SRCALPHA && RenderState->GetRenderState(D3DRS_DESTBLEND) == D3DBLEND_INVSRCALPHA;
+	if (Force) {
+		RenderState->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE, 0);
+		RenderState->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER, 0);
+		RenderState->SetRenderState(D3DRS_ALPHAREF, kShadowedBlendAlphaRef, 0);
+	}
+	else if (ShadowedBlendTestForced && !HasTest) {
+		RenderState->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE, 0);
+	}
+	ShadowedBlendTestForced = Force;
+
+}
+
+/// Whether a sorted geometry is a lit surface that writes depth, so the shadow apply can find it: hair,
+/// thatch edges. Mist, particles, glows, decals, refraction and anything fading are not.
+static bool IsShadowedBlend(NiGeometry* Geometry) {
+
+	if (!Geometry || !Geometry->propertyState) return false;
+	NiAlphaProperty* Alpha = (NiAlphaProperty*)Geometry->GetProperty(NiProperty::kType_Alpha);
+	NiProperty* ZBuffer = Geometry->GetProperty(NiProperty::kType_ZBuffer);
+	BSShaderProperty* Shader = (BSShaderProperty*)Geometry->GetProperty(NiProperty::kType_Lighting);
+	if (!Alpha || !Shader) return false;
+
+	const UInt16 BlendMask = NiAlphaProperty::ALPHA_BLEND_MASK | NiAlphaProperty::SRC_BLEND_MASK | NiAlphaProperty::DEST_BLEND_MASK;
+	const UInt16 AlphaBlend = NiAlphaProperty::ALPHA_BLEND_MASK | (6 << NiAlphaProperty::SRC_BLEND_POS) | (7 << NiAlphaProperty::DEST_BLEND_POS);
+	const UInt32 Excluded = BSShaderProperty::kSimpleRefraction | BSShaderProperty::kComplexRefraction |
+		BSShaderProperty::kDecalSinglePass | BSShaderProperty::kDynDecalSinglePass;
+	if ((Alpha->flags & BlendMask) != AlphaBlend) return false;
+	if (ZBuffer && (*(UInt16*)((UInt8*)ZBuffer + 0x18) & 3) != 3) return false;
+	return Shader->IsLightingProperty() && Shader->alpha >= 1.0f && !(Shader->passInfo & Excluded);
+
+}
 
 void (__thiscall AccumulatorHook::* RenderSortedList)();
 void (__thiscall AccumulatorHook::* TrackRenderSortedListPtr)();
@@ -1368,7 +1431,62 @@ void AccumulatorHook::TrackRenderSortedList() {
 	WaterReflectionPlane::EndQuery();
 	TheShaderManager->RenderBeforeSortedAlpha();
 	if (RenderManager::CurrentPass == RenderManager::PassNear) ApplyShellShadows("first sorted list");
+	if (!RenderShadowedBlends()) (this->*RenderSortedList)();
+
+}
+
+/// Draws the list in two halves: the surfaces IsShadowedBlend picks, which are then shadowed, and the rest
+/// over them, so mist and particles are not darkened by the shadows on what lies behind. Each half keeps
+/// its back-to-front order. Returns false, with nothing drawn, when the list needs no split.
+bool AccumulatorHook::RenderShadowedBlends() {
+
+	static std::vector<NiGeometry*> Items;
+	static std::vector<float> Depths;
+	static std::vector<bool> Shadowed;
+
+	if (!TheShaderManager->InMainScenePass && RenderManager::CurrentPass != RenderManager::PassNear) return false;
+	SortedAlphaList* List = (SortedAlphaList*)this;
+	const UInt32 Count = List->Count;
+	if (!Count || !List->Items || !List->Depths) return false;
+
+	Shadowed.resize(Count);
+	bool Any = false;
+	for (UInt32 i = 0; i < Count; i++) {
+		Shadowed[i] = IsShadowedBlend(List->Items[i]);
+		Any |= Shadowed[i];
+	}
+	if (!Any || !TheShaderManager->BeginBlendedShadows()) return false;
+
+	Items.assign(List->Items, List->Items + Count);
+	Depths.assign(List->Depths, List->Depths + Count);
+	auto Select = [&](bool Which) {
+		List->Count = 0;
+		for (UInt32 i = 0; i < Count; i++) {
+			if (Shadowed[i] != Which) continue;
+			List->Items[List->Count] = Items[i];
+			List->Depths[List->Count++] = Depths[i];
+		}
+	};
+
+	// Grouped geometry blends without depth, so it waits for the second half.
+	const UInt32 GroupCount = List->GroupCount;
+	List->GroupCount = 0;
+	Select(true);
+	DrawingShadowedBlends = true;
 	(this->*RenderSortedList)();
+	DrawingShadowedBlends = false;
+	if (ShadowedBlendTestForced) TheRenderManager->renderState->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE, 0);
+	ShadowedBlendTestForced = false;
+	List->GroupCount = GroupCount;
+	TheShaderManager->EndBlendedShadows();
+
+	Select(false);
+	(this->*RenderSortedList)();
+
+	std::copy(Items.begin(), Items.end(), List->Items);
+	std::copy(Depths.begin(), Depths.end(), List->Depths);
+	List->Count = Count;
+	return true;
 
 }
 
@@ -1580,6 +1698,7 @@ UInt32 RenderHook::TrackSetupShaderPrograms(NiGeometry* Geometry, NiSkinInstance
 		if (Bark) PixelShader->ShaderHandle = StockHandle;
 		if (CensusSlot >= 0) DrawStats::AddEngineTicks(CensusSlot, FrameProfiler::QpcNow() - EngineStart);
 	}
+	if (DrawingShadowedBlends) ApplyShadowedBlendAlphaTest(PropertyState);
 	if (PixelShader && PixelShader->isWaterSurface && WorldTransform && !*kIsRenderingReflectionPass &&
 		(TheShaderManager->InMainScenePass || RenderManager::CurrentPass == RenderManager::PassNear))
 		WaterReflectionPlane::OnWaterDraw(WorldTransform->pos.z);
