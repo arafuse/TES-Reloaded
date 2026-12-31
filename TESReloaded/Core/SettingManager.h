@@ -97,7 +97,9 @@ struct SettingsMainStruct {
 		float	MoonPhaseLumHalf;
 		float	MoonPhaseLumTQtr;
 		float	MoonPhaseLumFull;
-		float	InteriorDimmerCoeff;
+		float	InteriorDimmerCoeffDefault;		///< ambient light scale in interiors whose music type is Default; 1 leaves the cell alone
+		float	InteriorDimmerCoeffPublic;		///< same, for music type Public
+		float	InteriorDimmerCoeffDungeon;		///< same, for music type Dungeon
 		UInt8	ScreenshotType;
 		UInt8	AnisotropicFilter;
 		UInt16	ScreenshotKey;

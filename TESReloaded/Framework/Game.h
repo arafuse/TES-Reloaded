@@ -5232,6 +5232,20 @@ public:
 };
 assert(sizeof(ExtraDataList) == 0x14);
 
+/// Music type of a cell, as set in the Construction Set. Cells without this extra data use Default.
+class ExtraCellMusicType : public BSExtraData {
+public:
+	enum MusicType : UInt8 {
+		kMusicType_Default	= 0,
+		kMusicType_Public	= 1,
+		kMusicType_Dungeon	= 2,
+	};
+
+	MusicType		musicType;	// 00C
+	UInt8			pad00D[3];	// 00D
+};
+assert(sizeof(ExtraCellMusicType) == 0x10);
+
 class MagicCaster {
 public:
 	virtual void			Unk_00(UInt32 arg0, UInt32 arg1);

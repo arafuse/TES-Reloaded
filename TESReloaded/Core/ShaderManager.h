@@ -285,11 +285,13 @@ struct ShaderConstants {
 
 	};
 
+	/// Original ambient light of an interior cell, captured before the interior dimmer changes it.
 	struct SimpleLightingStruct {
 		UInt8	r;
 		UInt8	g;
 		UInt8	b;
 		UInt8	a;
+		bool	Dimmed;		///< the dimmer has overwritten the cell's ambient light, so it needs restoring at 1
 	};
 
 	typedef std::map<std::string, SimpleLightingStruct> InteriorLightingMap;
@@ -667,7 +669,7 @@ public:
 	SettingsAmbientOcclusionStruct* sas;
 	SettingsBloomStruct* sbs;
 	SettingsColoringStruct* scs;
-	ShaderConstants::SimpleLightingStruct	InteriorLighting;
+	ShaderConstants::SimpleLightingStruct*	InteriorLighting = NULL;	///< the current interior's entry in ShaderConst.InteriorLighting
 	IDirect3DVertexBuffer9*	EffectVertex;
 	// Near-shell depth flatten. All of it is built on first use and left NULL when the shell never
 	// runs, so a disabled shell costs neither the full-screen INTZ surface nor the shader loads.
@@ -729,7 +731,7 @@ private:
 	static void UpdateCelestialDirections(ShaderConstants& ShaderConst, NiNode* SunRoot, Moon* Masser, Moon* Secunda, TESClimate* climate, float lastGameTime);
 	static void UpdateMoonPhaseCoeff(ShaderConstants& ShaderConst, TESClimate* climate, int& GameDay);
 	static float UpdateExteriorLighting(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent);
-	static void UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct& InteriorLighting, bool& isFullyInitialized, int& InitFrameCount);
+	static void UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct* InteriorLighting, bool& isFullyInitialized, int& InitFrameCount);
 	static void UpdateWater(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, SettingsWaterStruct* sws);
 	static void UpdateSnowAccumulation(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather);
 	static void UpdateWetWorld(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent);

@@ -186,8 +186,12 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.MoonPhaseLumTQtr = atof(value);
 	GetPrivateProfileStringA("Main", "MoonPhaseLumFull", "0.50", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.MoonPhaseLumFull = atof(value);
-	GetPrivateProfileStringA("Main", "InteriorDimmerCoeff", "0.05", value, SettingStringBuffer, Filename);
-	SettingsMain.Main.InteriorDimmerCoeff = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffDefault", "0.5", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffDefault = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffPublic", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffPublic = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffDungeon", "0.05", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffDungeon = atof(value);
 	SettingsMain.Main.SaveSettings = GetPrivateProfileIntA("Main", "SaveSettings", 0, Filename);
 	SettingsMain.Main.ReplaceIntro = GetPrivateProfileIntA("Main", "ReplaceIntro", 0, Filename);	
 
@@ -1582,7 +1586,9 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumTQtr", ToString(SettingsMain.Main.MoonPhaseLumTQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumFull", ToString(SettingsMain.Main.MoonPhaseLumFull).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("Main", "InteriorDimmerCoeff", ToString(SettingsMain.Main.InteriorDimmerCoeff).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffDefault", ToString(SettingsMain.Main.InteriorDimmerCoeffDefault).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffPublic", ToString(SettingsMain.Main.InteriorDimmerCoeffPublic).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffDungeon", ToString(SettingsMain.Main.InteriorDimmerCoeffDungeon).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "ScreenshotKey", ToString(SettingsMain.Main.ScreenshotKey).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "FPSOverlay", ToString(SettingsMain.Main.FPSOverlay).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "DirectionalLightOverride", ToString(SettingsMain.Main.DirectionalLightOverride).c_str(), SettingsMain.Main.MainFile);
@@ -2372,7 +2378,9 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["MoonPhaseLumHalf"] = SettingsMain.Main.MoonPhaseLumHalf;
 				Settings["MoonPhaseLumTQtr"] = SettingsMain.Main.MoonPhaseLumTQtr;
 				Settings["MoonPhaseLumFull"] = SettingsMain.Main.MoonPhaseLumFull;
-				Settings["InteriorDimmerCoeff"] = SettingsMain.Main.InteriorDimmerCoeff;				
+				Settings["InteriorDimmerCoeffDefault"] = SettingsMain.Main.InteriorDimmerCoeffDefault;
+				Settings["InteriorDimmerCoeffPublic"] = SettingsMain.Main.InteriorDimmerCoeffPublic;
+				Settings["InteriorDimmerCoeffDungeon"] = SettingsMain.Main.InteriorDimmerCoeffDungeon;
 			}
 			else if (!strcmp(Section, "CameraMode")) {
 				Settings["Crosshair"] = SettingsMain.CameraMode.Crosshair;
@@ -3109,8 +3117,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.MoonPhaseLumTQtr = Value;
 				else if (!strcmp(Setting, "MoonPhaseLumFull"))
 					SettingsMain.Main.MoonPhaseLumFull = Value;
-				else if (!strcmp(Setting, "InteriorDimmerCoeff"))
-					SettingsMain.Main.InteriorDimmerCoeff = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffDefault"))
+					SettingsMain.Main.InteriorDimmerCoeffDefault = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffPublic"))
+					SettingsMain.Main.InteriorDimmerCoeffPublic = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffDungeon"))
+					SettingsMain.Main.InteriorDimmerCoeffDungeon = Value;
 			}
 			else if (!strcmp(Section, "CameraMode")) {
 				if (SetMenuVector(Setting, "DialogOffset", SettingsMain.CameraMode.DialogOffset, Value))

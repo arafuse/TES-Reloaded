@@ -1829,7 +1829,24 @@ float ShaderManager::UpdateExteriorLighting(ShaderConstants& ShaderConst, TESWea
 	return dayPercent;
 }
 
-void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct& InteriorLighting, bool& isFullyInitialized, int& InitFrameCount) {
+/// Returns the ambient light scale configured for the interior's music type (Default, Public or Dungeon).
+static float GetInteriorDimmerCoeff(TESObjectCELL* Cell) {
+	const SettingsMainStruct::MainStruct& Settings = TheSettingManager->SettingsMain.Main;
+
+#if defined(OBLIVION)
+	ExtraCellMusicType* Music = (ExtraCellMusicType*)Cell->extraDataList.GetExtraData(BSExtraData::ExtraDataType::kExtraData_CellMusicType);
+
+	if (Music) {
+		switch (Music->musicType) {
+			case ExtraCellMusicType::kMusicType_Public:		return Settings.InteriorDimmerCoeffPublic;
+			case ExtraCellMusicType::kMusicType_Dungeon:	return Settings.InteriorDimmerCoeffDungeon;
+		}
+	}
+#endif
+	return Settings.InteriorDimmerCoeffDefault;
+}
+
+void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct* InteriorLighting, bool& isFullyInitialized, int& InitFrameCount) {
 	ShaderConst.SunDir.w = 0.0f;
 	ShaderConst.MasserDir.w = 0.0f;
 	ShaderConst.SecundaDir.w = 0.0f;
@@ -1884,12 +1901,14 @@ void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObje
 
 	ShaderConst.InteriorDimmer.x = dimmer;
 
-	if (TheSettingManager->SettingsMain.Main.InteriorDimmerCoeff < 1.0f) {
-		float dimmerAdj = TheSettingManager->SettingsMain.Main.InteriorDimmerCoeff;
+	float dimmerAdj = (std::min)(GetInteriorDimmerCoeff(currentCell), 1.0f);
 
-		LightData->ambient.r = InteriorLighting.r * dimmerAdj;
-		LightData->ambient.g = InteriorLighting.g * dimmerAdj;
-		LightData->ambient.b = InteriorLighting.b * dimmerAdj;
+	// At 1 the ambient light is written once, to undo earlier dimming, and then left alone.
+	if (InteriorLighting && (dimmerAdj < 1.0f || InteriorLighting->Dimmed)) {
+		LightData->ambient.r = InteriorLighting->r * dimmerAdj;
+		LightData->ambient.g = InteriorLighting->g * dimmerAdj;
+		LightData->ambient.b = InteriorLighting->b * dimmerAdj;
+		InteriorLighting->Dimmed = dimmerAdj < 1.0f;
 	}
 }
 
@@ -4727,12 +4746,11 @@ void ShaderManager::LoadEffectSettings() {
 				sls.g = LightData->ambient.g;
 				sls.b = LightData->ambient.b;
 				sls.a = LightData->ambient.a;
+				sls.Dimmed = false;
 				ShaderConst.InteriorLighting.emplace(currentCell->GetEditorName(), sls);
 			}
 
-			InteriorLighting.r = ShaderConst.InteriorLighting[currentCell->GetEditorName()].r;
-			InteriorLighting.g = ShaderConst.InteriorLighting[currentCell->GetEditorName()].g;
-			InteriorLighting.b = ShaderConst.InteriorLighting[currentCell->GetEditorName()].b;
+			InteriorLighting = &ShaderConst.InteriorLighting[currentCell->GetEditorName()];
 		}
 
 }
