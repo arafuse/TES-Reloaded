@@ -16,11 +16,9 @@ public:
 		MapOrtho	= 2,
 		MapSkin     = 3,
 	};
-	// Compile-time cap on simultaneous shadow-casting point lights (cube maps allocated,
-	// sampler slots in ShadowsPoint.fx, TESR_ShadowLightPosition0..N-1 constants, and the
-	// component count of TESR_ShadowLightLuminance).
+	// Compile-time cap on simultaneous shadow-casting point lights.
 	// [Point] LightCount can lower the active count at runtime but never exceed this.
-	static const int PointLightMax = 4;
+	static const int PointLightMax = PointShadowLightMax;
 	enum PlaneEnum {
 		PlaneNear	= 0,
 		PlaneFar	= 1,

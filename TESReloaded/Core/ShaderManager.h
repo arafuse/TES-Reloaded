@@ -61,15 +61,11 @@ struct ShaderConstants {
 		D3DXMATRIX		ShadowCameraToLight[4];
 		D3DXVECTOR4		ShadowCubeMapLightPosition;	// light being baked this pass (camera-relative)
 		// Per point-light slot: xyz camera-relative, w = far plane (0 = empty slot).
-		// Size must stay in step with ShadowManager::PointLightMax (this header is included first,
-		// so it cannot reference it) and with the sampler count in ShadowsPoint.fx.
-		D3DXVECTOR4		ShadowCastLightPosition[4];
-		// One component per point-light slot (x = slot 0 .. w = slot 3): luma(Diff) * Dimmer, the
-		// brightness this light contributes and therefore the amount its shadow removes. Brightness
-		// only, never colour -- the shadow darkens all three channels equally. The component count
-		// must stay in step with ShadowManager::PointLightMax (this header is included first, so it
-		// cannot reference it).
-		D3DXVECTOR4		ShadowCastLightLuminance;
+		D3DXVECTOR4		ShadowCastLightPosition[PointShadowLightMax];
+		// One component per point-light slot (slot s = component s % 4 of vector s / 4): luma(Diff) *
+		// Dimmer, the brightness this light contributes and therefore the amount its shadow removes.
+		// Brightness only, never colour -- the shadow darkens all three channels equally.
+		D3DXVECTOR4		ShadowCastLightLuminance[(PointShadowLightMax + 3) / 4];
 		D3DXVECTOR4		ShadowLightDir;
 		D3DXVECTOR4		ShadowBiasDeferred;
 		// x = terminator width, y = max slope clamp, z = adaptive enable (0/1),
@@ -159,7 +155,7 @@ struct ShaderConstants {
 		// The sun and point applies darken a pixel by the fraction of its light a shadow removes, so they
 		// need the light that stays. These describe everything that lights the scene, as luma, the way
 		// the engine sums it (SceneLightTotal.hlsl).
-		D3DXVECTOR4		SlotLuminance;	// per slot like ShadowCastLightLuminance, but WITHOUT the fade
+		D3DXVECTOR4		SlotLuminance[(PointShadowLightMax + 3) / 4];	// per slot like ShadowCastLightLuminance, but WITHOUT the fade
 		D3DXVECTOR4		BaseLight;		// x = ambient luma, y = directional (sun/moon/cell) luma, z = 1 if any point light is published
 		D3DXVECTOR4		DirLight;		// xyz = unit vector toward the directional light
 		// Scene lights that hold no slot, 4 per matrix: row = xyz camera-relative, w = radius (0 = empty).

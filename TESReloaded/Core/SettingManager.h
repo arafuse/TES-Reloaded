@@ -347,6 +347,10 @@ struct SettingsMainStruct {
 	DevelopStruct				Develop;
 };
 
+/// Most point lights that can cast shadows at once: one cube map, one sampler in ShadowsPoint.fx and one
+/// component of the per-slot luminance constants each. ShadowsPoint.fx has no sampler register left for more.
+static const int PointShadowLightMax = 12;
+
 struct SettingsShadowStruct {
 	typedef std::vector<UInt32> ExcludedFormsList;
 
@@ -422,7 +426,7 @@ struct SettingsShadowStruct {
 		bool				AlphaEnabled;
 		bool				TorchesCastShadows;
 		int					ShadowCubeMapSize;
-		int					LightCount;			// active cube-map lights, clamped 1..PointLightMax(4)
+		int					LightCount;			// active cube-map lights, clamped 1..PointShadowLightMax
 		float				LightRadiusMin;		// candidate light radius bounds (NiPointLight::Spec.r)
 		float				LightRadiusMax;
 		float				MaxDistance;		// max light distance from player to cast shadows

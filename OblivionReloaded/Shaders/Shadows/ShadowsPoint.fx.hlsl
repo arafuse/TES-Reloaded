@@ -29,7 +29,9 @@ float4x4 TESR_DepthProjectionTransform;
 float4 TESR_ShadowApplyData; // x = raw depth at or above which a pixel is skipped (sky, or no near shell geometry)
 // y = 1 when only the blended surfaces drawn since TESR_DepthBuffer was resolved are shaded, 0 = every pixel
 float4 TESR_ShadowPointData;      // x = shadow strength scale, z = 1 / cube map size, w = depth bias
-float4 TESR_ShadowLightLuminance; // one component per slot (x=0..w=3): luma(Diff) * Dimmer * fade
+float4 TESR_ShadowLightLuminance0; // one component per slot (slots 0-3, 4-7, 8-11): luma(Diff) * Dimmer * fade
+float4 TESR_ShadowLightLuminance1;
+float4 TESR_ShadowLightLuminance2;
 float4 TESR_ReciprocalResolution;
 
 #include "SceneLightTotal.hlsl"
@@ -46,6 +48,15 @@ samplerCUBE TESR_ShadowCubeMapBuffer3 : register(s5) = sampler_state { ADDRESSU 
 sampler2D TESR_POMDepthBuffer : register(s6) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 // The depth before the blended surfaces, sampled only when TESR_ShadowApplyData.y is set.
 sampler2D TESR_DepthBuffer : register(s7) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+// The other slots' cubes. These take the last of the 16 sampler registers ps_3_0 has.
+samplerCUBE TESR_ShadowCubeMapBuffer4 : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer5 : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer6 : register(s10) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer7 : register(s11) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer8 : register(s12) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer9 : register(s13) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer10 : register(s14) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
+samplerCUBE TESR_ShadowCubeMapBuffer11 : register(s15) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; ADDRESSW = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = NONE; };
 
 static const float nearZ = TESR_DepthProjectionTransform._43 / TESR_DepthProjectionTransform._33;
 static const float farZ = (TESR_DepthProjectionTransform._33 * nearZ) / (TESR_DepthProjectionTransform._33 - 1.0f);
@@ -174,7 +185,8 @@ float CubeLitFraction(samplerCUBE cubeMap, float3 lookup, float receiverDist, fl
 	float2 centreFace = (centre + 0.5f) * (2.0f * texelSize) - 1.0f;
 
 	float lit = 0.0f;
-	[unroll] for (int y = -PCF_HALF_WIDTH; y <= PCF_HALF_WIDTH; y++) {
+	// A real loop: unrolled for every slot, the tap offsets overflow the 224 ps_3_0 constants.
+	[loop] for (int y = -PCF_HALF_WIDTH; y <= PCF_HALF_WIDTH; y++) {
 		float wy = PCFWeight(y - offset.y, PCF_HALF_WIDTH);
 		[unroll] for (int x = -PCF_HALF_WIDTH; x <= PCF_HALF_WIDTH; x++) {
 			float2 f = centreFace + float2(x, y) * (2.0f * texelSize);
@@ -313,23 +325,23 @@ float4 Shadow(VSOUT IN) : COLOR0{
 #endif
 
 #if POINT_SHADOW_DEBUG == 1 || POINT_SHADOW_DEBUG == 5
-	float debugLit = min(min(SlotLitDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos, N, maxSlope),
-	                         SlotLitDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos, N, maxSlope)),
-	                     min(SlotLitDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N, maxSlope),
-	                         SlotLitDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos, N, maxSlope)));
+	float debugLit = 1.0f;
+#define DEBUG_SLOT_LIT(slot, vec, comp) \
+	debugLit = min(debugLit, SlotLitDebug(TESR_ShadowCubeMapBuffer##slot, TESR_ShadowLightPosition##slot, pixelPos, N, maxSlope));
+	FOR_EACH_POINT_SLOT(DEBUG_SLOT_LIT)
 	return float4(1.0f, debugLit, debugLit, 1.0f);
 #elif POINT_SHADOW_DEBUG == 6
-	float4 debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, pixelPos, N, maxSlope);
-	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, pixelPos, N, maxSlope);
-	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, pixelPos, N, maxSlope);
-	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, pixelPos, N, maxSlope);
+	float4 debugFace = 0.0f;
+#define DEBUG_SLOT_FACE(slot, vec, comp) \
+	if (debugFace.a == 0.0f) debugFace = SlotFaceDebug(TESR_ShadowCubeMapBuffer##slot, TESR_ShadowLightPosition##slot, pixelPos, N, maxSlope);
+	FOR_EACH_POINT_SLOT(DEBUG_SLOT_FACE)
 	return float4(debugFace.rgb, 1.0f);
 #endif
 
-	float2 slots = SlotLight(TESR_ShadowCubeMapBuffer0, TESR_ShadowLightPosition0, TESR_ShadowLightLuminance.x, TESR_ShadowSlotLuminance.x, pixelPos, N, maxSlope);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer1, TESR_ShadowLightPosition1, TESR_ShadowLightLuminance.y, TESR_ShadowSlotLuminance.y, pixelPos, N, maxSlope);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer2, TESR_ShadowLightPosition2, TESR_ShadowLightLuminance.z, TESR_ShadowSlotLuminance.z, pixelPos, N, maxSlope);
-	slots += SlotLight(TESR_ShadowCubeMapBuffer3, TESR_ShadowLightPosition3, TESR_ShadowLightLuminance.w, TESR_ShadowSlotLuminance.w, pixelPos, N, maxSlope);
+	float2 slots = 0.0f;
+#define ADD_SLOT(slot, vec, comp) \
+	slots += SlotLight(TESR_ShadowCubeMapBuffer##slot, TESR_ShadowLightPosition##slot, TESR_ShadowLightLuminance##vec.comp, TESR_ShadowSlotLuminance##vec.comp, pixelPos, N, maxSlope);
+	FOR_EACH_POINT_SLOT(ADD_SLOT)
 
 	float total = BaseLightAt(N) + slots.y + FillLightAt(pixelPos, N);
 

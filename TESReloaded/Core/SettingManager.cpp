@@ -1474,9 +1474,7 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Point.AlphaEnabled = GetPrivateProfileIntA("Point", "AlphaEnabled", 1, Filename);
 	SettingsShadows.Point.TorchesCastShadows = GetPrivateProfileIntA("Point", "TorchesCastShadows", 1, Filename);
 	SettingsShadows.Point.ShadowCubeMapSize = GetPrivateProfileIntA("Point", "ShadowCubeMapSize", 512, Filename);
-	SettingsShadows.Point.LightCount = GetPrivateProfileIntA("Point", "LightCount", 4, Filename);
-	if (SettingsShadows.Point.LightCount < 1) SettingsShadows.Point.LightCount = 1;
-	if (SettingsShadows.Point.LightCount > 4) SettingsShadows.Point.LightCount = 4;
+	SettingsShadows.Point.LightCount = std::clamp((int)GetPrivateProfileIntA("Point", "LightCount", 4, Filename), 1, PointShadowLightMax);
 	GetPrivateProfileStringA("Point", "LightRadiusMin", "64.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.LightRadiusMin = atof(value);
 	GetPrivateProfileStringA("Point", "LightRadiusMax", "8192.0", value, SettingStringBuffer, Filename);
@@ -3767,7 +3765,7 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				else if (!strcmp(Setting, "TorchesCastShadows"))
 					Point->TorchesCastShadows = Value;
 				else if (!strcmp(Setting, "LightCount"))
-					Point->LightCount = std::clamp((int)Value, 1, ShadowManager::PointLightMax);
+					Point->LightCount = std::clamp((int)Value, 1, PointShadowLightMax);
 				else if (!strcmp(Setting, "LightRadiusMin"))
 					Point->LightRadiusMin = Value;
 				else if (!strcmp(Setting, "LightRadiusMax"))

@@ -10,13 +10,30 @@ float4 TESR_ShadowLightPosition0; // per point-shadow slot: xyz = camera-relativ
 float4 TESR_ShadowLightPosition1;
 float4 TESR_ShadowLightPosition2;
 float4 TESR_ShadowLightPosition3;
-float4 TESR_ShadowSlotLuminance;  // one component per slot (x=0..w=3): luma(Diff) * Dimmer, without the fade
+float4 TESR_ShadowLightPosition4;
+float4 TESR_ShadowLightPosition5;
+float4 TESR_ShadowLightPosition6;
+float4 TESR_ShadowLightPosition7;
+float4 TESR_ShadowLightPosition8;
+float4 TESR_ShadowLightPosition9;
+float4 TESR_ShadowLightPosition10;
+float4 TESR_ShadowLightPosition11;
+float4 TESR_ShadowSlotLuminance0; // one component per slot (slots 0-3, 4-7, 8-11): luma(Diff) * Dimmer, without the fade
+float4 TESR_ShadowSlotLuminance1;
+float4 TESR_ShadowSlotLuminance2;
 float4 TESR_ShadowBaseLight;      // x = ambient luma, y = directional light luma, z = 1 when any point light is published
 float4 TESR_ShadowDirLight;       // xyz = unit vector toward the directional light
 float4x4 TESR_ShadowFillLights0;  // unslotted scene lights, one per row: xyz camera-relative, w = radius
 float4x4 TESR_ShadowFillLights1;
 float4 TESR_ShadowFillLuminance0; // one component per TESR_ShadowFillLights0 row (0 = empty)
 float4 TESR_ShadowFillLuminance1;
+
+// Expands SLOT(slot, luminance vector, luminance component) for every point-shadow slot. As many as
+// PointShadowLightMax in SettingManager.h.
+#define FOR_EACH_POINT_SLOT(SLOT) \
+	SLOT(0, 0, x) SLOT(1, 0, y) SLOT(2, 0, z) SLOT(3, 0, w) \
+	SLOT(4, 1, x) SLOT(5, 1, y) SLOT(6, 1, z) SLOT(7, 1, w) \
+	SLOT(8, 2, x) SLOT(9, 2, y) SLOT(10, 2, z) SLOT(11, 2, w)
 
 // A point light's falloff times N.L at a pixel: multiplied by its luminance, the light it adds there.
 // The engine's own quadratic falloff over the light's radius.
@@ -57,8 +74,9 @@ float SlotGeometry(float4 lightPos, float3 pixelPos, float3 N)
 // Light the shadow-slot lights add at the pixel, ignoring their own shadows.
 float SlotLightAt(float3 pixelPos, float3 N)
 {
-	return SlotGeometry(TESR_ShadowLightPosition0, pixelPos, N) * TESR_ShadowSlotLuminance.x +
-	       SlotGeometry(TESR_ShadowLightPosition1, pixelPos, N) * TESR_ShadowSlotLuminance.y +
-	       SlotGeometry(TESR_ShadowLightPosition2, pixelPos, N) * TESR_ShadowSlotLuminance.z +
-	       SlotGeometry(TESR_ShadowLightPosition3, pixelPos, N) * TESR_ShadowSlotLuminance.w;
+	float light = 0.0f;
+#define ADD_SLOT_LIGHT(slot, vec, comp) \
+	light += SlotGeometry(TESR_ShadowLightPosition##slot, pixelPos, N) * TESR_ShadowSlotLuminance##vec.comp;
+	FOR_EACH_POINT_SLOT(ADD_SLOT_LIGHT)
+	return light;
 }

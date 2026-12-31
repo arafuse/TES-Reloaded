@@ -404,7 +404,7 @@ void ShadowManager::CreateCubeMapSurfaces(IDirect3DDevice9* Device, UINT CubeMap
 		if (FAILED(Device->CreateCubeTexture(CubeMapSize, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &ShadowCubeMapTexture[i], NULL))) {
 			Logger::Log("ShadowManager: point cube map %d allocation FAILED (size %u)", i, CubeMapSize);
 			ShadowCubeMapTexture[i] = NULL;
-			continue;
+			break; // SelectPointLights uses only the slots before the first missing cube
 		}
 		for (int j = 0; j < 6; j++)
 			ShadowCubeMapTexture[i]->GetCubeMapSurface((D3DCUBEMAP_FACES)j, 0, &ShadowCubeMapSurface[i][j]);
@@ -2041,12 +2041,13 @@ void ShadowManager::SelectPointLights() {
 	bool TorchOnBeltEnabled = EquipmentModeSettings->Enabled && EquipmentModeSettings->TorchKey != 255;
 	int MaxSlots = Settings->LightCount;
 	if (MaxSlots > PointLightMax) MaxSlots = PointLightMax;
+	while (MaxSlots > 1 && !ShadowCubeMapTexture[MaxSlots - 1]) MaxSlots--;
 	if (MaxSlots < 1) MaxSlots = 1;
 
 	CollectSceneLights();
 
 	// Candidates, nearest first; SceneLights is sorted, so stop at the cut.
-	const int MaxCandidates = 16;
+	const int MaxCandidates = PointLightMax * 2;
 	struct Candidate { NiPointLight* Light; float Dist; };
 	Candidate Candidates[MaxCandidates];
 	bool Taken[MaxCandidates] = { false };
@@ -2138,8 +2139,8 @@ void ShadowManager::SelectPointLights() {
 void ShadowManager::PublishPointLightConstants() {
 	D3DXVECTOR4* Positions = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition;
 	// One component per slot, indexed as a float array.
-	float* Luminance = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance;
-	float* SlotLuminance = TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
+	float* Luminance = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance[0];
+	float* SlotLuminance = TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance[0];
 	// Nothing else reads Diff/Dimmer, and a bad value silently kills point
 	// shadows, so log them once per occupant while profiling.
 	static NiPointLight* LastLoggedLight[PointLightMax] = { NULL };
@@ -2603,8 +2604,8 @@ void ShadowManager::RenderPointShadows() {
 			PointSlots[s].ShadedLight = NULL;
 			TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[s] = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 		}
-		TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
-		TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
+		memset(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance));
+		memset(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance));
 		// Pin the clock so the disabled gap does not snap the first slot to full.
 		PointFadeLastMs = TheFrameRateManager->GetPerformance();
 		// The sun shadow still spares point light, so every scene light is published as a fill light.

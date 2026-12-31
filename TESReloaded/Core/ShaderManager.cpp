@@ -261,6 +261,20 @@ ShaderProgram::~ShaderProgram() {
 
 }
 
+// The element of Values a constant named Prefix + number refers to (the bare Prefix is element 0), or
+// NULL when Name is not one of them.
+template <size_t Count>
+static D3DXVECTOR4* NumberedConstant(LPCSTR Name, LPCSTR Prefix, D3DXVECTOR4 (&Values)[Count]) {
+
+	size_t Length = strlen(Prefix);
+	if (strncmp(Name, Prefix, Length)) return NULL;
+	if (!Name[Length]) return &Values[0];
+	char* End;
+	unsigned long Element = strtoul(Name + Length, &End, 10);
+	return (End != Name + Length && !*End && Element < Count) ? &Values[Element] : NULL;
+
+}
+
 bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 
 	if (!strcmp(Name, "TESR_Tick"))
@@ -353,18 +367,10 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.PointLights.LightColor;
 	else if (!strcmp(Name, "TESR_ShadowCubeMapLightPosition"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowCubeMapLightPosition;
-	else if (!strcmp(Name, "TESR_ShadowLightPosition"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition;
-	else if (!strcmp(Name, "TESR_ShadowLightPosition0"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[0];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition1"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[1];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition2"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[2];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition3"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[3];
-	else if (!strcmp(Name, "TESR_ShadowLightLuminance"))
-		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance;
+	else if (D3DXVECTOR4* LightPosition = NumberedConstant(Name, "TESR_ShadowLightPosition", TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition))
+		FloatShaderValues[Index].Value = LightPosition;
+	else if (D3DXVECTOR4* LightLuminance = NumberedConstant(Name, "TESR_ShadowLightLuminance", TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance))
+		FloatShaderValues[Index].Value = LightLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBiasDeferred"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowBiasDeferred;
 	else if (!strcmp(Name, "TESR_ShadowBiasAdaptive"))
@@ -491,8 +497,8 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
 	else if (!strcmp(Name, "TESR_ShadowApplyData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ApplyData;
-	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
-		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
+	else if (D3DXVECTOR4* SlotLuminance = NumberedConstant(Name, "TESR_ShadowSlotLuminance", TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance))
+		FloatShaderValues[Index].Value = SlotLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BaseLight;
 	else if (!strcmp(Name, "TESR_ShadowDirLight"))
