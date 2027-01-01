@@ -2548,6 +2548,14 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 		hasMoon = VolumetricLightWeatherMath::HasMasser(currentClimate->phaseLength);
 	}
 #endif
+	if (!hasSun && !hasMoon) {
+		VolumetricLightWeatherMath::MakeUnlit(currentResolved);
+		VolumetricLightWeatherMath::MakeUnlit(previousResolved);
+		dayPercent = 0.0f;
+	}
+	else {
+		dayPercent = VolumetricLightWeatherMath::NightBlend(hasMoon, dayPercent, ShaderConst.Shadow.Data.y);
+	}
 	if (!hasSun) {
 		currentResolved.sunScatterR = currentResolved.sunScatterG = currentResolved.sunScatterB = 0.0f;
 		previousResolved.sunScatterR = previousResolved.sunScatterG = previousResolved.sunScatterB = 0.0f;
@@ -2644,8 +2652,7 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data1.x = std::lerp(previousValues.data1.x * TheShaderManager->previousModifier, currentValues.data1.x * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.y = std::lerp(previousValues.data1.y * TheShaderManager->previousModifier, currentValues.data1.y * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.z = std::lerp(previousValues.data1.z * TheShaderManager->previousModifier, currentValues.data1.z * TheShaderManager->currentModifier, weatherPercent);
-	// Without a sun or moon only the mist uses this colour, so it should not dim at dawn and dusk.
-	float mistCompensation = VolumetricLightWeatherMath::MistCompensation(hasSun, hasMoon, ShaderConst.ShadowMap.ShadowLightDir.w);
+	float mistCompensation = VolumetricLightWeatherMath::MistCompensation(hasMoon, ShaderConst.ShadowMap.ShadowLightDir.w);
 	ShaderConst.VolumetricLight.data1.x *= mistCompensation;
 	ShaderConst.VolumetricLight.data1.y *= mistCompensation;
 	ShaderConst.VolumetricLight.data1.z *= mistCompensation;
@@ -2800,18 +2807,19 @@ void ShaderManager::SetVolumetricLightModifiers(SettingsVolumetricLightStruct* c
 	previousWind.y = currentWind.y;
 	previousWind.z = currentWind.z;
 
-	currentModifier = (rand() % (int)currentSettings->randomizer + 1) / currentSettings->randomizer;
+	int steps = VolumetricLightWeatherMath::PositiveDivisor(currentSettings->randomizer);
+	currentModifier = (rand() % steps + 1) / std::fmax(currentSettings->randomizer, 1.0f);
 	currentWind.x = ((rand() % 10 + 1) / 10.0f) * ((rand() % 2) + 1) - 1;
 	currentWind.y = ((rand() % 2) + 1) == 1 ? -1 : 1;
 	currentWind.z = ((rand() % 10 + 1) / 10.0f);
 
 	previousFogHeight = currentFogHeight;
 	int minHeight = (int)currentSettings->accumHeightMin;
-	currentFogHeight = (rand() + rand() + rand()) % ((int)currentSettings->accumHeightMax - minHeight) + minHeight;
+	currentFogHeight = (rand() + rand() + rand()) % VolumetricLightWeatherMath::PositiveDivisor(currentSettings->accumHeightMax - minHeight) + minHeight;
 
 	previousAccumDistance = currentAccumDistance;
 	int minDistance = (int)currentSettings->accumDistanceMin;
-	currentAccumDistance = (rand() * ((rand() % 10 + 1))) % ((int)currentSettings->accumDistanceMax - minDistance) + minDistance;
+	currentAccumDistance = (rand() * ((rand() % 10 + 1))) % VolumetricLightWeatherMath::PositiveDivisor(currentSettings->accumDistanceMax - minDistance) + minDistance;
 
 	modifiersSet = true;
 }

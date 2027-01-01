@@ -144,10 +144,50 @@ static void SourceFactors() {
 	CHECK(NightMistFactor(true, 0.0f) == 0.0f);
 	CHECK(NightMistFactor(true, 0.25f) == 1.0f);
 	CHECK(NightMistFactor(false, 0.0f) == 1.0f);
-	CHECK(MistCompensation(true, true, 0.3f) == 1.0f);
-	CHECK(MistCompensation(true, false, 0.3f) == 1.0f);
-	CHECK_NEAR(MistCompensation(false, false, 0.5f), 2.0, 1e-6);
-	CHECK_NEAR(MistCompensation(false, false, 0.0f), 20.0, 1e-4);
+	CHECK(MistCompensation(true, 0.3f) == 1.0f);
+	CHECK_NEAR(MistCompensation(false, 0.5f), 2.0, 1e-6);
+	CHECK(std::isfinite(MistCompensation(false, 0.0f)));
+}
+
+/// With a moon the night blend is the engine's. Without one it must reach 0 before the engine cuts to night.
+static void NightBlendHasNoStep() {
+	CHECK(NightBlend(true, 0.5f, 0.5f) == 0.5f);
+	CHECK(NightBlend(true, 1.0f, 0.5f) == 1.0f);
+	CHECK(NightBlend(false, 1.0f, 0.5f) == 1.0f);
+	CHECK_NEAR(NightBlend(false, 0.75f, 0.5f), 0.5, 1e-6);
+	CHECK(NightBlend(false, 0.5f, 0.5f) == 0.0f);
+	CHECK(NightBlend(false, 0.0f, 0.5f) == 0.0f);
+	CHECK(NightBlend(false, 1.0f, 1.0f) == 1.0f);
+	CHECK(NightBlend(false, 0.0f, 1.0f) == 0.0f);
+}
+
+/// A world without any light looks the same at all hours: midday colours, and haze at its daytime average.
+static void UnlitWorldIsConstant() {
+	SettingsVolumetricLightStruct S;
+	S.accumSunriseR = 0.1f; S.accumMiddayR = 0.2f; S.accumSunsetR = 0.3f; S.accumNightR = 0.4f;
+	S.accumMiddayG = 0.6f; S.accumMiddayB = 0.7f;
+	S.baseSunriseG = 0.1f; S.baseMiddayG = 0.2f; S.baseSunsetG = 0.3f; S.baseNightG = 0.4f;
+	S.baseMiddayR = 0.5f; S.baseMiddayB = 0.8f;
+	S.sunScatterR = S.sunScatterG = S.sunScatterB = 0.9f;
+	S.randomizer = 4;
+	MakeUnlit(S);
+	CHECK(S.accumSunriseR == 0.2f && S.accumMiddayR == 0.2f && S.accumSunsetR == 0.2f && S.accumNightR == 0.2f);
+	CHECK(S.accumNightG == 0.6f && S.accumNightB == 0.7f && S.accumSunriseG == 0.6f && S.accumSunsetB == 0.7f);
+	CHECK_NEAR(S.baseNightG, 0.2 / 3.14159265, 1e-6);
+	CHECK(S.baseSunriseG == S.baseNightG && S.baseMiddayG == S.baseNightG && S.baseSunsetG == S.baseNightG);
+	CHECK_NEAR(S.baseNightR, 0.5 / 3.14159265, 1e-6);
+	CHECK_NEAR(S.baseSunriseB, 0.8 / 3.14159265, 1e-6);
+	CHECK(S.sunScatterR == 0.0f && S.sunScatterG == 0.0f && S.sunScatterB == 0.0f);
+	CHECK(S.randomizer == 4);
+}
+
+/// Zero and reversed INI values must not reach a division.
+static void DivisorsArePositive() {
+	CHECK(PositiveDivisor(4.0f) == 4);
+	CHECK(PositiveDivisor(1.0f) == 1);
+	CHECK(PositiveDivisor(0.5f) == 1);
+	CHECK(PositiveDivisor(0.0f) == 1);
+	CHECK(PositiveDivisor(-77500.0f) == 1);
 }
 
 int main() {
@@ -159,6 +199,9 @@ int main() {
 	DefaultsAreSafe();
 	SunTextures();
 	SourceFactors();
+	NightBlendHasNoStep();
+	UnlitWorldIsConstant();
+	DivisorsArePositive();
 	if (Failures) { std::printf("VolumetricLightWeatherMathTest: %d failure(s)\n", Failures); return 1; }
 	std::printf("VolumetricLightWeatherMathTest: all passed\n");
 	return 0;

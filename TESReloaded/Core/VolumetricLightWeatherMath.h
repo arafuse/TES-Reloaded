@@ -148,8 +148,31 @@ namespace VolumetricLightWeatherMath {
 	/// Strength of the mist at night: gone while the moon gives no light, but untouched in a world without one.
 	inline float NightMistFactor(bool Moon, float MoonPhaseCoeff) { return Moon && MoonPhaseCoeff == 0.0f ? 0.0f : 1.0f; }
 
-	/// Undoes the shader's dawn and dusk dimming (LightDirW) of the mist in a world without sun and moon.
-	inline float MistCompensation(bool Sun, bool Moon, float LightDirW) {
-		return Sun || Moon ? 1.0f : 1.0f / std::fmax(LightDirW, 0.05f);
+	/// Share of the day values (1 = day, 0 = night). Without a moon the engine holds DayPercent at Darkness
+	/// through dusk and then cuts to 0, so it is stretched to arrive there at 0.
+	inline float NightBlend(bool Moon, float DayPercent, float Darkness) {
+		if (Moon || Darkness >= 1.0f) return DayPercent;
+		return std::fmax(DayPercent - Darkness, 0.0f) / (1.0f - Darkness);
 	}
+
+	/// Undoes the shader's dawn and dusk dimming (LightDirW) of the Accum colours in a world without a moon.
+	/// The mist has no light to follow there; the shafts fade through ShaftFactor instead.
+	inline float MistCompensation(bool Moon, float LightDirW) { return Moon ? 1.0f : 1.0f / std::fmax(LightDirW, 0.05f); }
+
+	/// Makes S the same at all hours, for a world without sun and moon: midday colours, no sky glow, and the
+	/// haze at the average strength it has by day (1 / pi), because there is no light to give it a direction.
+	/// Use it with the night blend at 0, where the shader adds the haze evenly.
+	inline void MakeUnlit(SettingsVolumetricLightStruct& S) {
+		const float HazeAverage = 0.31830989f;
+		S.baseSunriseR = S.baseSunsetR = S.baseNightR = S.baseMiddayR = S.baseMiddayR * HazeAverage;
+		S.baseSunriseG = S.baseSunsetG = S.baseNightG = S.baseMiddayG = S.baseMiddayG * HazeAverage;
+		S.baseSunriseB = S.baseSunsetB = S.baseNightB = S.baseMiddayB = S.baseMiddayB * HazeAverage;
+		S.accumSunriseR = S.accumSunsetR = S.accumNightR = S.accumMiddayR;
+		S.accumSunriseG = S.accumSunsetG = S.accumNightG = S.accumMiddayG;
+		S.accumSunriseB = S.accumSunsetB = S.accumNightB = S.accumMiddayB;
+		S.sunScatterR = S.sunScatterG = S.sunScatterB = 0.0f;
+	}
+
+	/// A whole number from the INI that is safe to divide by.
+	inline int PositiveDivisor(float Value) { return Value >= 1.0f ? (int)Value : 1; }
 }
