@@ -25,8 +25,9 @@ choice it casts nothing inside ExteriorsFar, so a valley shaded by a far mountai
   normals rebuilt from depth were judged too noisy at that range. Mirrored in the math test.
 - **Distant water:** LOD water is drawn before the apply, so `WATER012.pso` marks its pixels in
   `TESR_POMDepthBuffer` as (camera distance, 0) and the apply skips them. Needs the water shaders on.
-- **Redraws** blend from the previous map over `FadeTime`; changed pieces or a teleport switch at once. The
-  march reads only the current map.
+- **Redraws** blend from the previous map over `[FarTerrain] FadeTime`, also when pieces change (they load one by
+  one after a load, 8 to 14 over several frames); only a teleport or a new worldspace switches at once. The march
+  and the shadow apply both read the previous map while blending.
 - **Horizon:** strength fades to 0 as the light's z drops from 0.05 to 0; below the horizon the terrain would
   shade everything.
 - **Distance fades in the march:** `AccumCutOff` fades the near/far shadow maps by the march STEP's distance.

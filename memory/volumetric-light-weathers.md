@@ -31,6 +31,13 @@ the shadow `Darkness` through late dusk, then cuts to night in one frame. `Night
 that into a smooth fade. A world with neither sun nor moon uses midday values at all hours, with even haze at its
 daytime average (`MakeUnlit`), so the other times of day in its INI section do nothing.
 
+**Nothing is published raw:** `EaseVolumetricLight` runs every value through a critically damped ease
+(`[Main] VolumetricLightFadeTime`), because steps come from many places: WeatherSmoothing has two slots, so an
+interrupted change restarts from the dominant weather, and a reversed one swaps weathers but not
+`previousModifier`/`currentModifier`; `dayPercent` drops from `Darkness` to 0 when the moon takes over; the
+Darkness tier switches at once with the weather and moves `ShadowLightDir.w` at dusk. A new wind waits until the
+wisps have faded out. Worldspace changes snap. The march blends the previous near/far maps by `TESR_ShadowFadeData.x`.
+
 MOO's numbered weathers are blank backup records: an uncovered-weather count from plugin data must skip them.
 
 Related: [[far-terrain-shadow-map]], [[weather-transition-engine]], [[ingame-menu-settings]],
