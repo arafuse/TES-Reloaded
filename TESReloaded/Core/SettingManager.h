@@ -1,5 +1,7 @@
 #pragma once
 
+#include "VolumetricLightWeatherMath.h"
+
 #if defined(NEWVEGAS)
 #define ScreenshotFilenamePrefix "NewVegas"
 #define SettingsPath "\\Data\\Shaders\\NewVegasReloaded\\"
@@ -751,49 +753,6 @@ struct SettingsVolumetricFogStruct {
 	float ColorCoeff;
 	float Amount;
 	float MaxDistance;
-};
-
-struct SettingsVolumetricLightStruct {
-	float baseSunriseR;
-	float baseSunriseG;
-	float baseSunriseB;
-	float baseMiddayR;
-	float baseMiddayG;
-	float baseMiddayB;
-	float baseSunsetR;
-	float baseSunsetG;
-	float baseSunsetB;
-	float baseNightR;
-	float baseNightG;
-	float baseNightB;
-	float baseDistance;
-
-	float accumSunriseR;
-	float accumSunriseG;
-	float accumSunriseB;
-	float accumMiddayR;
-	float accumMiddayG;
-	float accumMiddayB;
-	float accumSunsetR;
-	float accumSunsetG;
-	float accumSunsetB;
-	float accumNightR;
-	float accumNightG;
-	float accumNightB;
-	float accumDistanceMax;
-	float accumDistanceMin;
-	float accumHeightMax;
-	float accumHeightMin;
-	float accumCutOff;
-
-	float fogPower;
-	float sunScatterR;
-	float sunScatterB;
-	float sunScatterG;
-
-	float blurDistance;
-	float randomizer;
-	float animatedFogToggle;
 };
 
 struct SettingsWeatherStruct {
