@@ -544,6 +544,8 @@ public:
 	void					RenderShellSeamDebug(IDirect3DSurface9* RenderTarget); // Develop.NearShellDebug = 3: paints each pixel by the pass that drew it, 4: depth contours; over the finished chain
 	bool					CreateShellCopy();		 // lazily builds what the masked capture needs; false = caller falls back to a blind blit
 	bool					CaptureDeviceState();	 // snapshot the full device state into CachedStateBlock; false = unavailable, caller must bail
+	/// Sets up a full-screen pass: no depth, blending or culling, and the effect quad. Pair with CaptureDeviceState.
+	void					SetFullScreenPassState();
 	void					ProfileBlitToSource(IDirect3DSurface9* RenderTarget); // counted scene->SourceSurface copy
 	// --- Post chain, opt-in rotation (Main.EffectChainPingPong) --------------------------------
 	// The legacy chain hands the image between effects through the render target: every effect ends
@@ -715,6 +717,8 @@ public:
 	EffectRecord*			SharpeningEffect;
 	EffectRecord*			VolumetricFogEffect;
 	EffectRecord*			VolumetricLightEffect;
+	/// Turns the map of the land into mist heights (ValleyMist.cpp). Lives as long as VolumetricLightEffect.
+	EffectRecord*			ValleyMistMapEffect;
 	EffectRecord*			RainEffect;
 	EffectRecord*			SnowEffect;
 	EffectRecord*			ShadowsExteriorsEffect;

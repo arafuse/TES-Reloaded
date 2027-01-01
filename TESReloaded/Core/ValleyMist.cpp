@@ -1,0 +1,207 @@
+#include "ValleyMist.h"
+#include "ValleyMistMath.h"
+#include "FarTerrainShadowMath.h"
+#include "DistantLand.h"
+
+using namespace ValleyMistMath;
+using FarTerrainShadowMath::RedrawKind;
+
+static const float	kFromAbove[3]	= { 0.0f, 0.0f, 1.0f };
+
+static IDirect3DTexture9*	GroundTexture	= NULL;	// height of the land as seen from above
+static IDirect3DSurface9*	GroundSurface	= NULL;
+static IDirect3DSurface9*	GroundDepth		= NULL;
+static IDirect3DTexture9*	WorkTexture[2]	= {};	// steps between the land and the mist map
+static IDirect3DSurface9*	WorkSurface[2]	= {};
+static IDirect3DTexture9*	MistTexture		= NULL;
+static IDirect3DSurface9*	MistSurface		= NULL;
+static IDirect3DTexture9*	PrevTexture		= NULL;
+static IDirect3DSurface9*	PrevSurface		= NULL;
+
+static bool				Baked				= false;
+static float			BakedCenter[3];
+static UInt32			BakedFingerprint	= 0;
+static TESWorldSpace*	BakedWorld			= NULL;
+static float			BlendProgress		= 1.0f;
+static double			BlendLastMs			= 0.0;
+static float			MistStrength		= 0.0f;
+static bool				MapFailed			= false;	// the map could not be drawn, so the mist stays off
+
+static bool CreateTarget(IDirect3DDevice9* Device, UInt32 Size, D3DFORMAT Format, IDirect3DTexture9** Texture, IDirect3DSurface9** Surface) {
+	return SUCCEEDED(Device->CreateTexture(Size, Size, 1, D3DUSAGE_RENDERTARGET, Format, D3DPOOL_DEFAULT, Texture, NULL)) &&
+		SUCCEEDED((*Texture)->GetSurfaceLevel(0, Surface));
+}
+
+template <typename T> static void ReleaseAndClear(T*& Resource) {
+	if (Resource) Resource->Release();
+	Resource = NULL;
+}
+
+static void ReleaseMaps() {
+	ReleaseAndClear(GroundSurface);
+	ReleaseAndClear(GroundTexture);
+	ReleaseAndClear(GroundDepth);
+	for (int i = 0; i < 2; i++) {
+		ReleaseAndClear(WorkSurface[i]);
+		ReleaseAndClear(WorkTexture[i]);
+	}
+	ReleaseAndClear(MistSurface);
+	ReleaseAndClear(MistTexture);
+	ReleaseAndClear(PrevSurface);
+	ReleaseAndClear(PrevTexture);
+}
+
+/// Logs how far the drawn land lies from the real ground of the loaded cells. Reads the map back from the
+/// graphics card, which stalls it, so only for ValleyMistDebug.
+static void LogGroundError(IDirect3DDevice9* Device, UInt32 PieceCount, UInt32 Drawn) {
+	IDirect3DSurface9* Copy = NULL;
+	D3DLOCKED_RECT Rect;
+	if (FAILED(Device->CreateOffscreenPlainSurface(kGroundSize, kGroundSize, D3DFMT_R32F, D3DPOOL_SYSTEMMEM, &Copy, NULL))) return;
+	if (FAILED(Device->GetRenderTargetData(GroundSurface, Copy)) || FAILED(Copy->LockRect(&Rect, NULL, D3DLOCK_READONLY))) {
+		Logger::Log("[ValleyMist] the land map could not be read back");
+		Copy->Release();
+		return;
+	}
+	const float Cell = 2.0f * kRadius / kGroundSize;
+	const float Reach = 2.5f * 4096.0f;
+	std::vector<float> Errors;
+	double Sum = 0.0;
+	UInt32 NoLand = 0;
+	for (int Row = 0; Row < kGroundSize; Row += 4) {
+		for (int Column = 0; Column < kGroundSize; Column += 4) {
+			float X = BakedCenter[0] - kRadius + Column * Cell, Y = BakedCenter[1] + kRadius - Row * Cell, Ground;
+			if (fabs(X - Player->pos.x) > Reach || fabs(Y - Player->pos.y) > Reach || !Tes->GetTerrainHeight(X, Y, Ground)) continue;
+			float Depth = ((const float*)((const UInt8*)Rect.pBits + Row * Rect.Pitch))[Column];
+			if (Depth >= 1.0f) { NoLand++; continue; }
+			float Error = (0.5f - Depth) * 2.0f * FarTerrainShadowMath::kHalfDepth - Ground;
+			Errors.push_back(fabs(Error));
+			Sum += Error;
+		}
+	}
+	Copy->UnlockRect();
+	Copy->Release();
+	std::sort(Errors.begin(), Errors.end());
+	size_t Count = Errors.size();
+	Logger::Log("[ValleyMist] map: %u of %u pieces, %u points (%u without land), |difference| median %.0f, 90%% %.0f, mean signed %.0f",
+		Drawn, PieceCount, (UInt32)Count, NoLand, Count ? Errors[Count / 2] : 0.0f, Count ? Errors[Count * 9 / 10] : 0.0f, Count ? Sum / Count : 0.0);
+}
+
+/// Draws the land from above. Uses the shadow map shaders, which write depth: 0.5 is sea level, 1 no land.
+static UInt32 DrawGround(IDirect3DDevice9* Device) {
+	NiDX9RenderState* RenderState = TheRenderManager->renderState;
+	ShaderConstants& Const = TheShaderManager->ShaderConst;
+	D3DVIEWPORT9 Viewport = { 0, 0, (DWORD)kGroundSize, (DWORD)kGroundSize, 0.0f, 1.0f };
+
+	FarTerrainShadowMath::BuildProjection(kFromAbove, kRadius, Const.ShadowMap.ShadowViewProj.m);
+	Const.Shadow.Data.x = 0.0f;
+	Const.Shadow.Data.y = 0.0f;
+	Device->SetRenderTarget(0, GroundSurface);
+	Device->SetDepthStencilSurface(GroundDepth);
+	Device->SetViewport(&Viewport);
+	Device->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, D3DXCOLOR(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, 0);
+	RenderState->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE, 0);
+	RenderState->SetRenderState(D3DRS_ZWRITEENABLE, 1, 0);
+	RenderState->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE, 0);
+	RenderState->SetRenderState(D3DRS_ALPHABLENDENABLE, 0, 0);
+	RenderState->SetVertexShader(TheShadowManager->ShadowMapVertexShader, false);
+	RenderState->SetPixelShader(TheShadowManager->ShadowMapPixelShader, false);
+	Device->BeginScene();
+	UInt32 Drawn = DistantLand::Draw(Device, BakedCenter, 0.0f);
+	Device->EndScene();
+	return Drawn;
+}
+
+/// Turns the land map into mist heights. False if the device state could not be saved.
+static bool MakeMistMap(IDirect3DDevice9* Device) {
+	EffectRecord* Effect = TheShaderManager->ValleyMistMapEffect;
+	IDirect3DTexture9* Inputs[] = { GroundTexture, WorkTexture[0], WorkTexture[1], WorkTexture[0], WorkTexture[1] };
+	IDirect3DSurface9* Outputs[] = { WorkSurface[0], WorkSurface[1], WorkSurface[0], WorkSurface[1], MistSurface };
+
+	if (!TheShaderManager->CaptureDeviceState()) return false;
+	TheShaderManager->SetFullScreenPassState();
+	Device->BeginScene();
+	for (UINT Pass = 0; Pass < 5; Pass++) {
+		// Unbound first: the new target may still be the input of the pass before.
+		Device->SetTexture(0, NULL);
+		Device->SetRenderTarget(0, Outputs[Pass]);
+		Device->SetTexture(0, Inputs[Pass]);
+		Effect->RenderPass(Device, Pass, Outputs[Pass]);
+	}
+	Device->EndScene();
+	TheShaderManager->CachedStateBlock->Apply();
+	return true;
+}
+
+/// Moves a running blend on by real time.
+static void AdvanceBlend(float FadeTime) {
+	double NowMs = TheFrameRateManager->GetPerformance();
+	double Delta = NowMs - BlendLastMs;
+	BlendLastMs = NowMs;
+	if (BlendProgress >= 1.0f) return;
+	if (FadeTime <= 0.0f) BlendProgress = 1.0f;
+	else if (Delta > 0.0) BlendProgress = min(1.0f, BlendProgress + (float)(Delta / (1000.0 * FadeTime)));
+}
+
+namespace ValleyMist {
+
+	void Create(IDirect3DDevice9* Device) {
+		bool Created = CreateTarget(Device, kGroundSize, D3DFMT_R32F, &GroundTexture, &GroundSurface) &&
+			SUCCEEDED(Device->CreateDepthStencilSurface(kGroundSize, kGroundSize, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, true, &GroundDepth, NULL)) &&
+			CreateTarget(Device, kMapSize, D3DFMT_A32B32G32R32F, &WorkTexture[0], &WorkSurface[0]) &&
+			CreateTarget(Device, kMapSize, D3DFMT_A32B32G32R32F, &WorkTexture[1], &WorkSurface[1]) &&
+			CreateTarget(Device, kMapSize, D3DFMT_G16R16F, &MistTexture, &MistSurface) &&
+			CreateTarget(Device, kMapSize, D3DFMT_G16R16F, &PrevTexture, &PrevSurface);
+		if (Created) return;
+		Logger::Log("[ValleyMist] map allocation FAILED: there is no mist in valleys");
+		ReleaseMaps();
+	}
+
+	IDirect3DTexture9* Texture() {
+		return MistTexture;
+	}
+
+	IDirect3DTexture9* PreviousTexture() {
+		return PrevTexture;
+	}
+
+	float Strength() {
+		if (MapFailed) return 0.0f;
+		return TheSettingManager->SettingsMain.Develop.ValleyMistDebug >= 2 ? 1.0f : MistStrength;
+	}
+
+	void UpdateMap(IDirect3DDevice9* Device) {
+		TESWorldSpace* World = Player->GetWorldSpace();
+		if (Strength() <= 0.0f || !World || World != BakedWorld) Baked = false;
+		if (Strength() <= 0.0f || !World || !MistTexture || !TheSettingManager->SettingsMain.Effects.VolumetricLight) return;
+		if (!TheShaderManager->ValleyMistMapEffect || !TheShadowManager->ShadowMapVertexShader || !TheShadowManager->ShadowMapPixelShader) return;
+
+		const std::vector<NiGeometry*>& Pieces = DistantLand::Collect();
+		float FadeTime = TheSettingManager->SettingsShadows.FarTerrain.FadeTime;
+		AdvanceBlend(FadeTime);
+		// While the landscape is being swapped there can be no pieces at all: the last map still holds then.
+		if (Pieces.empty()) return;
+
+		UInt32 Loaded = DistantLand::Fingerprint();
+		float Position[3] = { Player->pos.x, Player->pos.y, 0.0f };
+		RedrawKind Redraw = FarTerrainShadowMath::ChooseRedraw(Baked, Loaded != BakedFingerprint, FadeTime > 0.0f, BlendProgress < 1.0f,
+			BakedCenter, kFromAbove, Position, kFromAbove, kRadius);
+		if (Redraw == FarTerrainShadowMath::RedrawNone) return;
+
+		bool Blend = Redraw == FarTerrainShadowMath::RedrawBlend && SUCCEEDED(Device->StretchRect(MistSurface, NULL, PrevSurface, NULL, D3DTEXF_NONE));
+		BakedCenter[0] = SnapToGrid(Position[0]);
+		BakedCenter[1] = SnapToGrid(Position[1]);
+		BakedCenter[2] = 0.0f;
+		UInt32 Drawn = DrawGround(Device);
+		if (!MakeMistMap(Device)) {
+			Logger::Log("[ValleyMist] the device state could not be saved: there is no mist in valleys");
+			MapFailed = true;
+			return;
+		}
+		BlendProgress = Blend ? 0.0f : 1.0f;
+		BakedFingerprint = Loaded;
+		BakedWorld = World;
+		Baked = true;
+		if (TheSettingManager->SettingsMain.Develop.ValleyMistDebug) LogGroundError(Device, Pieces.size(), Drawn);
+	}
+
+}

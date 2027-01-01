@@ -544,6 +544,7 @@ SettingManager::SettingManager() {
 	SettingsMain.Develop.LogSunShadowStealth = GetPrivateProfileIntA("Develop", "LogSunShadowStealth", 0, Filename);
 	SettingsMain.Develop.LogWetActors = GetPrivateProfileIntA("Develop", "LogWetActors", 0, Filename);
 	SettingsMain.Develop.LightMergeDebug = GetPrivateProfileIntA("Develop", "LightMergeDebug", 0, Filename);
+	SettingsMain.Develop.ValleyMistDebug = GetPrivateProfileIntA("Develop", "ValleyMistDebug", 0, Filename);
 
 	GameLoading = false;
 

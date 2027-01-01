@@ -1295,6 +1295,7 @@ ShaderManager::ShaderManager() {
 	SharpeningEffect = NULL;
 	VolumetricFogEffect = NULL;
 	VolumetricLightEffect = NULL;
+	ValleyMistMapEffect = NULL;
 	RainEffect = NULL;
 	SnowEffect = NULL;
 	ShadowsExteriorsEffect = NULL;
@@ -3376,6 +3377,14 @@ void ShaderManager::CreateEffect(EffectRecordType EffectType) {
 			strcat(Filename, "VolumetricLight\\VolumetricLight.fx");
 			VolumetricLightEffect = new EffectRecord();
 			TheSettingManager->SettingsMain.Effects.VolumetricLight = LoadEffect(VolumetricLightEffect, Filename, NULL);
+			if (TheSettingManager->SettingsMain.Effects.VolumetricLight) {
+				char MistFilename[MAX_PATH];
+				strcpy(MistFilename, EffectsPath);
+				strcat(MistFilename, "VolumetricLight\\ValleyMistMap.fx");
+				ValleyMistMapEffect = new EffectRecord();
+				if (!LoadEffect(ValleyMistMapEffect, MistFilename, NULL))
+					Logger::Log("WARNING: ValleyMistMap.fx not loaded; there is no mist in valleys. Enable CompileShaders once to build it.");
+			}
 			break;
 		case EffectRecordType_Precipitations:
 			strcat(Filename, "Precipitations\\Rain.fx");
@@ -3475,6 +3484,7 @@ void ShaderManager::DisposeEffect(EffectRecord* TheEffect) {
 	else if (TheEffect == SharpeningEffect) SharpeningEffect = NULL;
 	else if (TheEffect == VolumetricFogEffect) VolumetricFogEffect = NULL;
 	else if (TheEffect == VolumetricLightEffect) VolumetricLightEffect = NULL;
+	else if (TheEffect == ValleyMistMapEffect) ValleyMistMapEffect = NULL;
 	else if (TheEffect == RainEffect) RainEffect = NULL;
 	else if (TheEffect == SnowEffect) SnowEffect = NULL;
 	else if (TheEffect == ShadowsExteriorsEffect) ShadowsExteriorsEffect = NULL;
@@ -4212,6 +4222,24 @@ void ShaderManager::RenderBeforeSortedAlpha() {
 
 }
 
+void ShaderManager::SetFullScreenPassState() {
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
+
+}
+
 // Only the temporal ambient occlusion runs here: its Compute passes render into its own targets, so the
 // one scene copy Combine reads is the whole cost of moving it. The legacy effect stays in the chain.
 // With the near shell, this sees only the far pass's depth; the shell draws over it afterwards, and the
@@ -4245,18 +4273,7 @@ bool ShaderManager::RenderAmbientOcclusionMidScene() {
 	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
 	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
 	TheRenderManager->SetupSceneCamera();
-	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
-	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
-	Device->SetFVF(EFFECTQUADFORMAT);
+	SetFullScreenPassState();
 
 	bool Rendered = RenderAmbientOcclusionTemporal(Device, SceneRT, true);
 
@@ -4977,6 +4994,7 @@ void ShaderManager::SwitchShaderStatus(const char* Name) {
 		Value = !Effects->VolumetricLight;
 		Effects->VolumetricLight = Value;
 		DisposeEffect(VolumetricLightEffect);
+		DisposeEffect(ValleyMistMapEffect);
 		if (Value) CreateEffect(EffectRecordType_VolumetricLight);
 	}
 	else if (!strcmp(Name, "ShadowsExteriors")) {

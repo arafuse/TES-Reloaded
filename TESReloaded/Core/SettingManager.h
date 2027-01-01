@@ -320,6 +320,7 @@ struct SettingsMainStruct {
 		UInt8	LogSunShadowStealth;	// logs the player sun shadow probe about once a second
 		UInt8	LogWetActors;			// logs player and nearest-NPC wetness about once a second
 		UInt8	LightMergeDebug;		///< 1 logs per-frame light cost for 300 frames after each load or cell change
+		UInt8	ValleyMistDebug;		///< 1 logs the valley mist map and strength, 2 also forces full mist
 	};
 
 	/// Native HDR10 output through DXVK's swapchain extension (Hdr10Output.cpp); DXVK only.

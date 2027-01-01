@@ -1,10 +1,8 @@
 #include "FarTerrainShadow.h"
 #include "FarTerrainShadowMath.h"
+#include "DistantLand.h"
 
 using namespace FarTerrainShadowMath;
-
-static const void*	kVftNiNode		= (void*)0x00A7E38C;
-static const void*	kVftNiTriShape	= (void*)0x00A7ED5C;
 
 /// Units the landscape is lowered by when drawn. The LOD mesh can lie above the real ground, which would
 /// otherwise shade the air just over it.
@@ -28,71 +26,7 @@ static TESWorldSpace*	BakedWorld		= NULL;
 static float		BlendProgress		= 1.0f;
 static double		BlendLastMs			= 0.0;
 
-static std::vector<NiGeometry*>	Pieces;
-
-static void CollectPieces(NiAVObject* Object) {
-	if (!Object || (Object->m_flags & NiAVObject::kFlag_AppCulled)) return;
-	const void* Vft = *(void**)Object;
-	if (Vft == kVftNiNode) {
-		NiNode* Node = (NiNode*)Object;
-		for (int i = 0; i < Node->m_children.end; i++) CollectPieces(Node->m_children.data[i]);
-	}
-	else if (Vft == kVftNiTriShape && ((NiGeometry*)Object)->geomData) {
-		Pieces.push_back((NiGeometry*)Object);
-	}
-}
-
-static bool HasEngineBuffers(NiGeometry* Geo) {
-	return Geo->geomData->BuffData && Geo->shader;
-}
-
-static bool HasSystemVertices(NiGeometry* Geo) {
-	NiTriShapeData* Data = (NiTriShapeData*)Geo->geomData;
-	return Data->Vertex && Data->Triangles && Data->NumTriangles;
-}
-
-/// Changes whenever a landscape piece is loaded, unloaded or replaced, or becomes drawable: right after a
-/// load, some pieces have neither buffers nor vertices yet.
-static UInt32 Fingerprint() {
-	UInt32 Hash = 2166136261u;
-	for (NiGeometry* Geo : Pieces) {
-		const NiPoint3& Pos = Geo->m_worldTransform.pos;
-		UInt32 Words[] = { (UInt32)Geo, (UInt32)Geo->geomData, (UInt32)(int)Pos.x, (UInt32)(int)Pos.y,
-			(UInt32)(HasEngineBuffers(Geo) || HasSystemVertices(Geo)) };
-		for (UInt32 Word : Words) Hash = (Hash ^ Word) * 16777619u;
-	}
-	return Hash;
-}
-
-/// Draws one piece from the engine's buffers, or from its vertices in system memory: the engine creates
-/// the buffers on first draw, so a piece that was never in view has none yet. False if it has neither.
-static bool DrawPiece(IDirect3DDevice9* Device, NiGeometry* Geo) {
-	NiTriShapeData* Data = (NiTriShapeData*)Geo->geomData;
-	NiGeometryBufferData* Buffers = Data->BuffData;
-	D3DXMATRIX& World = TheShaderManager->ShaderConst.ShadowMap.ShadowWorld;
-
-	TheShadowManager->CreateD3DMatrix(&World, &Geo->m_worldTransform);
-	World._41 = Geo->m_worldTransform.pos.x - BakedCenter[0];
-	World._42 = Geo->m_worldTransform.pos.y - BakedCenter[1];
-	World._43 = Geo->m_worldTransform.pos.z - BakedCenter[2] - kSink;
-
-	if (HasEngineBuffers(Geo)) {
-		TheRenderManager->PackGeometryBuffer(Buffers, Data, NULL, Geo->shader->ShaderDeclaration);
-		TheShadowManager->SetupGeoStreams(Buffers);
-		TheShadowManager->ShadowMapVertex->SetCT();
-		TheShadowManager->ShadowMapPixel->SetCT();
-		TheShadowManager->DrawGeoArrays(Buffers, Buffers->PrimitiveType, Buffers->VertCount);
-		return true;
-	}
-	if (!HasSystemVertices(Geo)) return false;
-	TheRenderManager->renderState->SetFVF(D3DFVF_XYZ, false);
-	TheShadowManager->ShadowMapVertex->SetCT();
-	TheShadowManager->ShadowMapPixel->SetCT();
-	return SUCCEEDED(Device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, Data->Vertices, Data->NumTriangles,
-		Data->Triangles, D3DFMT_INDEX16, Data->Vertex, sizeof(NiPoint3)));
-}
-
-static void Bake(IDirect3DDevice9* Device) {
+static void Bake(IDirect3DDevice9* Device, UInt32 PieceCount) {
 	NiDX9RenderState* RenderState = TheRenderManager->renderState;
 	ShaderConstants& Const = TheShaderManager->ShaderConst;
 	D3DVIEWPORT9 Viewport = { 0, 0, MapSize, MapSize, 0.0f, 1.0f };
@@ -114,14 +48,13 @@ static void Bake(IDirect3DDevice9* Device) {
 	RenderState->SetVertexShader(TheShadowManager->ShadowMapVertexShader, false);
 	RenderState->SetPixelShader(TheShadowManager->ShadowMapPixelShader, false);
 
-	UInt32 Drawn = 0;
 	Device->BeginScene();
-	for (NiGeometry* Geo : Pieces) Drawn += DrawPiece(Device, Geo);
+	UInt32 Drawn = DistantLand::Draw(Device, BakedCenter, kSink);
 	Device->EndScene();
 
 	static UInt32 LoggedPieces = 0xFFFFFFFF, LoggedDrawn = 0xFFFFFFFF;
-	if (LoggedPieces != Pieces.size() || LoggedDrawn != Drawn) {
-		LoggedPieces = Pieces.size();
+	if (LoggedPieces != PieceCount || LoggedDrawn != Drawn) {
+		LoggedPieces = PieceCount;
 		LoggedDrawn = Drawn;
 		Logger::Log("[FarTerrain] shadow map drawn: %u of %u landscape pieces", LoggedDrawn, LoggedPieces);
 	}
@@ -194,8 +127,7 @@ namespace FarTerrainShadow {
 		if (!World) return;
 		if (World != BakedWorld) Baked = false;
 
-		Pieces.clear();
-		CollectPieces(Tes->LODRoot);
+		const std::vector<NiGeometry*>& Pieces = DistantLand::Collect();
 		if (Pieces.empty() && !Baked) return;
 
 		// ShadowsExteriors applies the horizon fade itself: it dims lit land at dusk even without shadows.
@@ -204,7 +136,7 @@ namespace FarTerrainShadow {
 		if (Horizon <= 0.0f) return;
 
 		// While the landscape is being swapped there can be no pieces at all: the last map still holds then.
-		UInt32 Loaded = Pieces.empty() ? BakedFingerprint : Fingerprint();
+		UInt32 Loaded = Pieces.empty() ? BakedFingerprint : DistantLand::Fingerprint();
 		float Position[3] = { Player->pos.x, Player->pos.y, Player->pos.z };
 		float Light[3] = { LightDir.x, LightDir.y, LightDir.z };
 		float FadeTime = Settings.FadeTime;
@@ -220,7 +152,7 @@ namespace FarTerrainShadow {
 			BakedRadius = Settings.ShadowMapRadius;
 			BakedFingerprint = Loaded;
 			BakedWorld = World;
-			Bake(Device);
+			Bake(Device, Pieces.size());
 			Baked = true;
 		}
 		Data.z = BlendProgress;

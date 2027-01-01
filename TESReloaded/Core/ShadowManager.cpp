@@ -11,6 +11,7 @@
 #include "OcclusionCulling.h"
 #include "LightMerge.h"
 #include "FarTerrainShadow.h"
+#include "ValleyMist.h"
 #include "StateTransition.h"
 #endif
 #if defined(NEWVEGAS)
@@ -486,6 +487,7 @@ ShadowManager::ShadowManager() {
 	CreateShadowMapSurfaces(Device, ShadowsExteriors);
 	CreateCubeMapSurfaces(Device, ShadowCubeMapSize);
 	FarTerrainShadow::Create(Device);
+	ValleyMist::Create(Device);
 
 	ShadowCubeMapViewPort = { 0, 0, ShadowCubeMapSize, ShadowCubeMapSize, 0.0f, 1.0f };
 	for (int i = 0; i < PointLightMax; i++) {
@@ -1833,6 +1835,7 @@ static float EaseDarkness(float Target) {
 // Point-light cube shadows are a separate pass (RenderPointShadows, driven from RenderShadowMaps).
 void ShadowManager::RenderExteriorShadows() {
 	if (!Player->IsExteriorLike()) return;
+	ValleyMist::UpdateMap(TheRenderManager->device);
 	bool DoOrtho = OrthoNeeded();
 	bool DoSun   = SunShadowNeeded();
 	// Published every exterior frame: the apply runs more broadly than this
