@@ -16,6 +16,7 @@ choice it casts nothing inside ExteriorsFar, so a valley shaded by a far mountai
   without `BuffData` is drawn from its system-memory vertices with DrawIndexedPrimitiveUP. Right after a load
   some have neither (7 of 12 drawable at first), so the redraw fingerprint includes whether each quadrant is
   drawable: the map redraws as soon as one becomes so, with no timer.
+- **Shared code:** `DistantLand.cpp` collects, fingerprints and draws the pieces, also for [[valley-mist]].
 - **Sink:** casters are lowered 300 units, because the LOD mesh can lie above the real ground and would shade
   the air just over it. It also covers loaded ground past ExteriorsFar, where mesh and ground differ.
 - **Join:** `StaticTerm` already fades to lit by coverage, so the apply adds `(1 - coverage) * (F - 1)`. That

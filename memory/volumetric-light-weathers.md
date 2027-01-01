@@ -39,6 +39,9 @@ The Darkness tiers step with the weather too; `EaseDarkness` (ShadowManager.cpp,
 them for the shadows, the stealth light level and the lower limit of `ShadowLightDir.w`. A new wind waits until the
 wisps have faded out. Worldspace changes snap. The march blends the previous near/far maps by `TESR_ShadowFadeData.x`.
 
+**Two features build on this:** [[valley-mist]] (an effect of its own, run just before this one) and the stronger light
+after rain ([[rain-memory]]). Both use `SettingManager::MatchBasicWeather` to tell which basic weather applies.
+
 MOO's numbered weathers are blank backup records: an uncovered-weather count from plugin data must skip them.
 
 Related: [[far-terrain-shadow-map]], [[weather-transition-engine]], [[ingame-menu-settings]],
