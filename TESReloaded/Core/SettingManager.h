@@ -803,7 +803,11 @@ public:
 	SettingsBloomStruct*			GetSettingsBloom(const char* PlayerLocation);
 	SettingsMotionBlurStruct*		GetSettingsMotionBlur(const char* Section);
 	SettingsWeatherStruct*			GetSettingsWeather(const char* WeatherName);
+	/// The section of VolumetricLight.ini named WeatherName, or NULL if it has none.
 	SettingsVolumetricLightStruct*  GetSettingsVolumetricLight(const char* WeatherName);
+	/// Settings Weather uses: its own section, else worked out from the closest basic weather and its own
+	/// current colours, else [Default].
+	SettingsVolumetricLightStruct	ResolveSettingsVolumetricLight(TESWeather* Weather);
 	void							SetSettingsWeather(TESWeather* Weather);
 	SettingsWeatherStruct*			CreateSettingsWeather(const char* WeatherName);
 

@@ -64,6 +64,13 @@ void SplitString(const std::string& S, char D, std::vector<std::string>& Values)
 
 }
 
+/// The loaded weather with this editor ID, or NULL.
+static TESWeather* FindWeather(const char* EditorName) {
+	for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr)
+		if (!strcmp(EditorName, ((TESWeatherEx*)Itr.Get())->EditorName)) return Itr.Get();
+	return NULL;
+}
+
 /// Lists a vector setting in the menu as its three components, Name + "X" / "Y" / "Z".
 static void AddMenuVector(SettingsList& Settings, const char* Name, const NiPoint3& Vector) {
 
@@ -2832,93 +2839,45 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 			Settings["MaxDistance"] = SettingsVolumetricFog.MaxDistance;
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
-			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);
-			if (svls) {
-				Settings["BaseSunriseR"] = svls->baseSunriseR;
-				Settings["BaseSunriseG"] = svls->baseSunriseG;
-				Settings["BaseSunriseB"] = svls->baseSunriseB;
-				Settings["BaseMiddayR"] = svls->baseMiddayR;
-				Settings["BaseMiddayG"] = svls->baseMiddayG;
-				Settings["BaseMiddayB"] = svls->baseMiddayB;
-				Settings["BaseSunsetR"] = svls->baseSunsetR;
-				Settings["BaseSunsetG"] = svls->baseSunsetG;
-				Settings["BaseSunsetB"] = svls->baseSunsetB;
-				Settings["BaseNightR"] = svls->baseNightR;
-				Settings["BaseNightG"] = svls->baseNightG;
-				Settings["BaseNightB"] = svls->baseNightB;
-				Settings["BaseDistance"] = svls->baseDistance;
-				Settings["AccumSunriseR"] = svls->accumSunriseR;
-				Settings["AccumSunriseG"] = svls->accumSunriseG;
-				Settings["AccumSunriseB"] = svls->accumSunriseB;
-				Settings["AccumMiddayR"] = svls->accumMiddayR;
-				Settings["AccumMiddayG"] = svls->accumMiddayG;
-				Settings["AccumMiddayB"] = svls->accumMiddayB;
-				Settings["AccumSunsetR"] = svls->accumSunsetR;
-				Settings["AccumSunsetG"] = svls->accumSunsetG;
-				Settings["AccumSunsetB"] = svls->accumSunsetB;
-				Settings["AccumNightR"] = svls->accumNightR;
-				Settings["AccumNightG"] = svls->accumNightG;
-				Settings["AccumNightB"] = svls->accumNightB;
-				Settings["AccumDistanceMax"] = svls->accumDistanceMax;
-				Settings["AccumDistanceMin"] = svls->accumDistanceMin;
-				Settings["AccumCutOff"] = svls->accumCutOff;				
-				Settings["AccumHeightMax"] = svls->accumHeightMax;
-				Settings["AccumHeightMin"] = svls->accumHeightMin;
-				Settings["SunScatterR"] = svls->sunScatterR;
-				Settings["SunScatterG"] = svls->sunScatterG;
-				Settings["SunScatterB"] = svls->sunScatterB;
-				Settings["FogPower"] = svls->fogPower;
-				Settings["BlurDistance"] = svls->blurDistance;
-				Settings["Randomizer"] = svls->randomizer;
-				Settings["AnimatedFog"] = svls->animatedFogToggle;
-			}
-			else				
-				for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
-					TESWeatherEx* Weather = (TESWeatherEx*)Itr.Get();
-					SettingsVolumetricLightStruct s;
-					if (!strcmp(Section, Weather->EditorName)) {
-						Settings["BaseSunriseR"] = s.baseSunriseR = 0.00f;
-						Settings["BaseSunriseG"] = s.baseSunriseG = 0.00f;
-						Settings["BaseSunriseB"] = s.baseSunriseB = 0.00f;
-						Settings["BaseMiddayR"] = s.baseMiddayR = 0.00f;
-						Settings["BaseMiddayG"] = s.baseMiddayG = 0.00f;
-						Settings["BaseMiddayB"] = s.baseMiddayB = 0.00f;
-						Settings["BaseSunsetR"] = s.baseSunsetR = 0.00f;
-						Settings["BaseSunsetG"] = s.baseSunsetG = 0.00f;
-						Settings["BaseSunsetB"] = s.baseSunsetB = 0.00f;
-						Settings["BaseNightR"] = s.baseNightR = 0.00f;
-						Settings["BaseNightG"] = s.baseNightG = 0.00f;
-						Settings["BaseNightB"] = s.baseNightB = 0.00f;
-						Settings["BaseDistance"] = s.baseDistance = 5000.0f;
-						Settings["AccumSunriseR"] = s.accumSunriseR = 0.00f;
-						Settings["AccumSunriseG"] = s.accumSunriseG = 0.00f;
-						Settings["AccumSunriseB"] = s.accumSunriseB = 0.00f;
-						Settings["AccumMiddayR"] = s.accumMiddayR = 0.00f;
-						Settings["AccumMiddayG"] = s.accumMiddayG = 0.00f;
-						Settings["AccumMiddayB"] = s.accumMiddayB = 0.00f;
-						Settings["AccumSunsetR"] = s.accumSunsetR = 0.00f;
-						Settings["AccumSunsetG"] = s.accumSunsetG = 0.00f;
-						Settings["AccumSunsetB"] = s.accumSunsetB = 0.00f;
-						Settings["AccumNightR"] = s.accumNightR = 0.00f;
-						Settings["AccumNightG"] = s.accumNightG = 0.00f;
-						Settings["AccumNightB"] = s.accumNightB = 0.00f;
-						Settings["AccumDistanceMax"] = s.accumDistanceMax = 2001.0f;
-						Settings["AccumDistanceMin"] = s.accumDistanceMin = 2000.0f;
-						Settings["AccumCutOff"] = s.accumCutOff = 8500.0f;
-						Settings["AccumHeightMax"] = s.accumHeightMax = 80000.0f;
-						Settings["AccumHeightMin"] = s.accumHeightMin = 2500.0f;
-						Settings["SunScatterR"] = s.sunScatterR = 0.0f;
-						Settings["SunScatterG"] = s.sunScatterG = 0.0f;
-						Settings["SunScatterB"] = s.sunScatterB = 0.0f;
-						Settings["FogPower"] = s.fogPower = 1.00f;
-						Settings["BlurDistance"] = s.blurDistance = 999999.0f;
-						Settings["Randomizer"] = s.randomizer = 1.0f;
-						Settings["AnimatedFog"] = s.animatedFogToggle = 1.0f;
-						SettingsVolumetricLight.insert(std::pair<std::string, SettingsVolumetricLightStruct>(Weather->EditorName, s));
-						break;
-					};
-				}
-			}
+			SettingsVolumetricLightStruct Resolved = ResolveSettingsVolumetricLight(FindWeather(Section));
+			Settings["BaseSunriseR"] = Resolved.baseSunriseR;
+			Settings["BaseSunriseG"] = Resolved.baseSunriseG;
+			Settings["BaseSunriseB"] = Resolved.baseSunriseB;
+			Settings["BaseMiddayR"] = Resolved.baseMiddayR;
+			Settings["BaseMiddayG"] = Resolved.baseMiddayG;
+			Settings["BaseMiddayB"] = Resolved.baseMiddayB;
+			Settings["BaseSunsetR"] = Resolved.baseSunsetR;
+			Settings["BaseSunsetG"] = Resolved.baseSunsetG;
+			Settings["BaseSunsetB"] = Resolved.baseSunsetB;
+			Settings["BaseNightR"] = Resolved.baseNightR;
+			Settings["BaseNightG"] = Resolved.baseNightG;
+			Settings["BaseNightB"] = Resolved.baseNightB;
+			Settings["BaseDistance"] = Resolved.baseDistance;
+			Settings["AccumSunriseR"] = Resolved.accumSunriseR;
+			Settings["AccumSunriseG"] = Resolved.accumSunriseG;
+			Settings["AccumSunriseB"] = Resolved.accumSunriseB;
+			Settings["AccumMiddayR"] = Resolved.accumMiddayR;
+			Settings["AccumMiddayG"] = Resolved.accumMiddayG;
+			Settings["AccumMiddayB"] = Resolved.accumMiddayB;
+			Settings["AccumSunsetR"] = Resolved.accumSunsetR;
+			Settings["AccumSunsetG"] = Resolved.accumSunsetG;
+			Settings["AccumSunsetB"] = Resolved.accumSunsetB;
+			Settings["AccumNightR"] = Resolved.accumNightR;
+			Settings["AccumNightG"] = Resolved.accumNightG;
+			Settings["AccumNightB"] = Resolved.accumNightB;
+			Settings["AccumDistanceMax"] = Resolved.accumDistanceMax;
+			Settings["AccumDistanceMin"] = Resolved.accumDistanceMin;
+			Settings["AccumCutOff"] = Resolved.accumCutOff;
+			Settings["AccumHeightMax"] = Resolved.accumHeightMax;
+			Settings["AccumHeightMin"] = Resolved.accumHeightMin;
+			Settings["SunScatterR"] = Resolved.sunScatterR;
+			Settings["SunScatterG"] = Resolved.sunScatterG;
+			Settings["SunScatterB"] = Resolved.sunScatterB;
+			Settings["FogPower"] = Resolved.fogPower;
+			Settings["BlurDistance"] = Resolved.blurDistance;
+			Settings["Randomizer"] = Resolved.randomizer;
+			Settings["AnimatedFog"] = Resolved.animatedFogToggle;
+		}
 		else if (!strcmp(Definition, "Water") || !strcmp(Definition, "Underwater")) {
 			SettingsWaterStruct* sws = GetSettingsWater(Section);
 			Settings["causticsStrength"] = sws->causticsStrength;
@@ -3948,6 +3907,10 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);
+			if (!svls) {
+				SettingsVolumetricLightStruct Resolved = ResolveSettingsVolumetricLight(FindWeather(Section));
+				svls = &SettingsVolumetricLight.insert(std::make_pair(std::string(Section), Resolved)).first->second;
+			}
 			if (!strcmp(Setting, "BaseSunriseR"))
 				svls->baseSunriseR = Value;
 			else if (!strcmp(Setting, "BaseSunriseG"))
@@ -4406,6 +4369,37 @@ SettingsVolumetricLightStruct* SettingManager::GetSettingsVolumetricLight(const 
 		return NULL;
 	else
 		return &v->second;
+
+}
+
+#if defined(OBLIVION)
+static void CopyWeatherColors(const TESWeather::ColorData& Source, float Out[4][3]) {
+	for (int t = 0; t < 4; t++) {
+		Out[t][0] = Source.colors[t].r;
+		Out[t][1] = Source.colors[t].g;
+		Out[t][2] = Source.colors[t].b;
+	}
+}
+#endif
+
+SettingsVolumetricLightStruct SettingManager::ResolveSettingsVolumetricLight(TESWeather* Weather) {
+
+	if (Weather) {
+		if (SettingsVolumetricLightStruct* Own = GetSettingsVolumetricLight(((TESWeatherEx*)Weather)->EditorName)) return *Own;
+#if defined(OBLIVION)
+		VolumetricLightWeatherMath::WeatherLook Look;
+		Look.Type = Weather->weatherType;
+		Look.ThunderFrequency = Weather->lightningFrequency;
+		Look.SunGlare = Weather->sunGlare;
+		Look.FogDayFar = Weather->GetFogDayFar();
+		CopyWeatherColors(Weather->colors[TESWeather::eColor_Sunlight], Look.Sunlight);
+		CopyWeatherColors(Weather->colors[TESWeather::eColor_Fog], Look.Fog);
+		if (SettingsVolumetricLightStruct* Basic = GetSettingsVolumetricLight(VolumetricLightWeatherMath::MatchBasicWeather(Look)))
+			return VolumetricLightWeatherMath::Derive(*Basic, Look);
+#endif
+	}
+	SettingsVolumetricLightStruct* Default = GetSettingsVolumetricLight("Default");
+	return Default ? *Default : SettingsVolumetricLightStruct();
 
 }
 

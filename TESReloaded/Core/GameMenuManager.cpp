@@ -123,13 +123,13 @@ void GameMenuManager::Render() {
 									TESWeatherEx* Weather = (TESWeatherEx*)Itr.Get();
 									if (!strcmp(SelectedSection, Weather->EditorName)) {
 										Tes->sky->ForceWeather(Weather);
-										SettingsVolumetricLightStruct* currentSettings = TheSettingManager->GetSettingsVolumetricLight(Weather->EditorName);
+										SettingsVolumetricLightStruct currentSettings = TheSettingManager->ResolveSettingsVolumetricLight(Weather);
 										TheShaderManager->currentModifier = 1.0f;
 										TheShaderManager->previousModifier = 1.0f;
-										TheShaderManager->currentFogHeight = currentSettings->accumHeightMax;
-										TheShaderManager->previousFogHeight = currentSettings->accumHeightMax;
-										TheShaderManager->currentAccumDistance = currentSettings->accumDistanceMax;
-										TheShaderManager->previousAccumDistance = currentSettings->accumDistanceMax;
+										TheShaderManager->currentFogHeight = currentSettings.accumHeightMax;
+										TheShaderManager->previousFogHeight = currentSettings.accumHeightMax;
+										TheShaderManager->currentAccumDistance = currentSettings.accumDistanceMax;
+										TheShaderManager->previousAccumDistance = currentSettings.accumDistanceMax;
 										TheShaderManager->modifiersSet = true;
 										break;
 									}

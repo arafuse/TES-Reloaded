@@ -2536,15 +2536,13 @@ void ShaderManager::UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, co
 }
 
 void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent) {
-	SettingsVolumetricLightStruct* currentSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)currentWeather)->EditorName);
-	SettingsVolumetricLightStruct* previousSettings;
+	SettingsVolumetricLightStruct currentResolved = TheSettingManager->ResolveSettingsVolumetricLight(currentWeather);
+	SettingsVolumetricLightStruct previousResolved = previousWeather ? TheSettingManager->ResolveSettingsVolumetricLight(previousWeather) : currentResolved;
+	SettingsVolumetricLightStruct* currentSettings = &currentResolved;
+	SettingsVolumetricLightStruct* previousSettings = &previousResolved;
 
 	ShaderConstants::VolumetricLightStruct currentValues;
 	ShaderConstants::VolumetricLightStruct previousValues;
-
-	if (currentSettings == NULL) {
-		currentSettings = TheSettingManager->GetSettingsVolumetricLight("Default");
-	}
 
 	if (!TheShaderManager->modifiersInitialzed) {
 		TheShaderManager->SetVolumetricLightModifiers(currentSettings);
@@ -2555,21 +2553,11 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	}
 
 	if (previousWeather == NULL) {
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)currentWeather)->EditorName);
 		TheShaderManager->modifiersSet = false;
 	}
-	else {
-		//we suspect the weather has changed, here we can determine the random modifier of the next (current) weather
-		//set the random Modifer before first transition
-		//if modifiers not set
-		if (!TheShaderManager->modifiersSet) {
-			TheShaderManager->SetVolumetricLightModifiers(currentSettings);
-		}
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)previousWeather)->EditorName);
-	}
-
-	if (previousSettings == NULL) {
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight("Default");
+	else if (!TheShaderManager->modifiersSet) {
+		// The weather has just started to change: pick the random strength of the new one.
+		TheShaderManager->SetVolumetricLightModifiers(currentSettings);
 	}
 
 	if (ShaderConst.DayPhase < 2) {
