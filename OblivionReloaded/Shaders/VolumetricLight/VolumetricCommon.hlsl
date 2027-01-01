@@ -109,19 +109,30 @@ float GetLightAmount(float4 ShadowPos, float4 ShadowPosFar)
     return Lookup(ShadowPos, float2(0, 0));
 }
 
-// 1 where the previous near and far maps leave the position lit, else 0. Same rules as GetLightAmount; tex2Dlod
-// keeps the lookups inside the branch that skips them while no blend is running.
-float WasLit(float3 position)
+// 1 where a pair of near and far maps leaves the position lit, else 0. Same rules as GetLightAmount; tex2Dlod
+// allows the lookups inside a branch.
+float LitIn(sampler2D nearMap, sampler2D farMap, float4x4 nearTransform, float4x4 farTransform, float3 position)
 {
-    float3 nearPos = mul(float4(position, 1.0f), ShadowNearPrevCombined).xyz;
-    float3 farPos = mul(float4(position, 1.0f), ShadowFarPrevCombined).xyz;
+    float3 nearPos = mul(float4(position, 1.0f), nearTransform).xyz;
+    float3 farPos = mul(float4(position, 1.0f), farTransform).xyz;
     bool useFar = OutsideShadowMap(nearPos);
     float3 mapPos = useFar ? farPos : nearPos;
     float4 mapUV = float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f);
-    float occluder = useFar ? tex2Dlod(TESR_ShadowMapBufferFarPrev, mapUV).r : tex2Dlod(TESR_ShadowMapBufferNearPrev, mapUV).r;
+    float occluder = useFar ? tex2Dlod(farMap, mapUV).r : tex2Dlod(nearMap, mapUV).r;
     float bias = useFar ? TESR_ShadowBiasDeferred.w : TESR_ShadowBiasDeferred.z;
     bool shadowed = occluder < mapPos.z - bias && !OutsideShadowMap(mapPos);
     return shadowed && darkness < 1.0f ? 0.0f : 1.0f;
+}
+
+float IsLit(float3 position)
+{
+    return LitIn(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar, ShadowNearCombined, ShadowFarCombined, position);
+}
+
+// The same for the maps that are being blended away from.
+float WasLit(float3 position)
+{
+    return LitIn(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev, ShadowNearPrevCombined, ShadowFarPrevCombined, position);
 }
 
 // Share of the sun or moon that distant mountains leave at an absolute world position, in one of the maps.
@@ -150,4 +161,10 @@ float flowNoise(float3 uvw)
     //blended /= 3.5;
     blended /= 3.0f;
     return blended;
+}
+
+// pow(g, 1.5), which fxc does not fold into g * sqrt(g) on its own.
+float Pow1_5(float g)
+{
+	return g * sqrt(g);
 }

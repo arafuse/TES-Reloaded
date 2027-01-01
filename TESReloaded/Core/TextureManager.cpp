@@ -1,5 +1,6 @@
 #include "GrassTrail.h"
 #include "FarTerrainShadow.h"
+#include "ValleyMist.h"
 #define WordSampler2D "sampler2D"
 #define WordSampler3D "sampler3D"
 #define WordSamplerCUBE "samplerCU"
@@ -66,6 +67,12 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 			break;
 		case TextureRecordType_FarTerrainShadowMapPrev:
 			Texture = FarTerrainShadow::PreviousTexture();
+			break;
+		case TextureRecordType_ValleyMistMap:
+			Texture = ValleyMist::Texture();
+			break;
+		case TextureRecordType_ValleyMistMapPrev:
+			Texture = ValleyMist::PreviousTexture();
 			break;
 		case TextureRecordType_OrthoMapBuffer:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapOrtho];
@@ -320,6 +327,21 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
 						Type = TextureRecordType_FarTerrainShadowMap;
 						strcpy(Filename, WordFarTerrainShadowMap);
+					}
+				}
+				// Before WordValleyMistMap, which is a prefix of it.
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistMapPrev);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistMapPrev;
+						strcpy(Filename, WordValleyMistMapPrev);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistMap);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistMap;
+						strcpy(Filename, WordValleyMistMap);
 					}
 				}
 				if (!Type) {

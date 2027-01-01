@@ -19,7 +19,11 @@ namespace ValleyMist {
 	/// mist. During the shadow passes, in exteriors. Leaves one of its maps bound as the render target.
 	void UpdateMap(IDirect3DDevice9* Device);
 
-	/// Mist strength of this frame, 0 = none.
-	float Strength();
+	/// Works out this frame's mist strength and colours and eases them like the haze. Main thread, once per
+	/// frame, after the weather's fog and sun colours and ShadowLightDir are known.
+	void UpdateConstants(ShaderConstants& ShaderConst);
+
+	/// Whether there is mist to draw: some strength, and a map.
+	bool Visible();
 
 }

@@ -2,11 +2,13 @@
 #include "ValleyMistMath.h"
 #include "FarTerrainShadowMath.h"
 #include "DistantLand.h"
+#include "StateTransition.h"
 
 using namespace ValleyMistMath;
 using FarTerrainShadowMath::RedrawKind;
 
 static const float	kFromAbove[3]	= { 0.0f, 0.0f, 1.0f };
+static const float	kLeastStrength	= 0.001f;	// less mist than this cannot be seen
 
 static IDirect3DTexture9*	GroundTexture	= NULL;	// height of the land as seen from above
 static IDirect3DSurface9*	GroundSurface	= NULL;
@@ -142,6 +144,11 @@ static void AdvanceBlend(float FadeTime) {
 	else if (Delta > 0.0) BlendProgress = min(1.0f, BlendProgress + (float)(Delta / (1000.0 * FadeTime)));
 }
 
+/// Strength the mist should have now, before easing.
+static float TargetStrength() {
+	return TheSettingManager->SettingsMain.Develop.ValleyMistDebug >= 2 ? 1.0f : 0.0f;
+}
+
 namespace ValleyMist {
 
 	void Create(IDirect3DDevice9* Device) {
@@ -164,20 +171,46 @@ namespace ValleyMist {
 		return PrevTexture;
 	}
 
-	float Strength() {
-		if (MapFailed) return 0.0f;
-		return TheSettingManager->SettingsMain.Develop.ValleyMistDebug >= 2 ? 1.0f : MistStrength;
+	bool Visible() {
+		return Baked && MistStrength > 0.0f;
+	}
+
+	void UpdateConstants(ShaderConstants& ShaderConst) {
+		static StateTransition<7> Transition;
+		static TESWorldSpace* LastWorld = NULL;
+		static double LastMs = 0.0;
+
+		double NowMs = TheFrameRateManager->GetPerformance();
+		double Seconds = max(0.0, (NowMs - LastMs) / 1000.0);
+		LastMs = NowMs;
+		TESWorldSpace* World = Player->GetWorldSpace();
+		if (World != LastWorld) Transition.Reset();
+		LastWorld = World;
+
+		const D3DXVECTOR4& Shade = ShaderConst.fogColor;
+		const D3DXVECTOR4& Sun = ShaderConst.sunColor;
+		float Horizon = FarTerrainShadowMath::HorizonFade(ShaderConst.ShadowMap.ShadowLightDir.z);
+		float Values[7] = { World && !MapFailed ? TargetStrength() : 0.0f,
+			Shade.x, Shade.y, Shade.z, Sun.x * Horizon, Sun.y * Horizon, Sun.z * Horizon };
+		Transition.Advance(Values, Seconds, TheSettingManager->SettingsMain.Main.VolumetricLightFadeTime);
+
+		MistStrength = Values[0] < kLeastStrength ? 0.0f : Values[0];
+		ShaderConst.ValleyMist.Data.x = MistStrength;
+		ShaderConst.ValleyMist.Shade = D3DXVECTOR4(Values[1], Values[2], Values[3], 0.0f);
+		ShaderConst.ValleyMist.Light = D3DXVECTOR4(Values[4], Values[5], Values[6], 0.0f);
 	}
 
 	void UpdateMap(IDirect3DDevice9* Device) {
 		TESWorldSpace* World = Player->GetWorldSpace();
-		if (Strength() <= 0.0f || !World || World != BakedWorld) Baked = false;
-		if (Strength() <= 0.0f || !World || !MistTexture || !TheSettingManager->SettingsMain.Effects.VolumetricLight) return;
+		if (MistStrength <= 0.0f || !World || World != BakedWorld) Baked = false;
+		if (MistStrength <= 0.0f || !World || !MistTexture || !TheSettingManager->SettingsMain.Effects.VolumetricLight) return;
 		if (!TheShaderManager->ValleyMistMapEffect || !TheShadowManager->ShadowMapVertexShader || !TheShadowManager->ShadowMapPixelShader) return;
 
 		const std::vector<NiGeometry*>& Pieces = DistantLand::Collect();
 		float FadeTime = TheSettingManager->SettingsShadows.FarTerrain.FadeTime;
 		AdvanceBlend(FadeTime);
+		D3DXVECTOR4& Data = TheShaderManager->ShaderConst.ValleyMist.Data;
+		Data.y = BlendProgress;
 		// While the landscape is being swapped there can be no pieces at all: the last map still holds then.
 		if (Pieces.empty()) return;
 
@@ -197,7 +230,12 @@ namespace ValleyMist {
 			MapFailed = true;
 			return;
 		}
-		BlendProgress = Blend ? 0.0f : 1.0f;
+		// A drawn texel holds the land at its corner, hence the half texel.
+		const float HalfTexel = kRadius / kGroundSize;
+		ShaderConstants::ValleyMistStruct& Const = TheShaderManager->ShaderConst.ValleyMist;
+		if (Blend) Const.WindowPrev = Const.Window;
+		Const.Window = D3DXVECTOR4(BakedCenter[0] - HalfTexel, BakedCenter[1] + HalfTexel, 1.0f / (2.0f * kRadius), 0.0f);
+		BlendProgress = Data.y = Blend ? 0.0f : 1.0f;
 		BakedFingerprint = Loaded;
 		BakedWorld = World;
 		Baked = true;

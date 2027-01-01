@@ -16,6 +16,7 @@
 #include "WetActors.h"
 #include "BarkParallax.h"
 #include "StateTransition.h"
+#include "ValleyMist.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
 #if defined(NEWVEGAS)
@@ -524,6 +525,16 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.VolumetricLight.data5;
 	else if (!strcmp(Name, "TESR_VolumetricLightData6"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.VolumetricLight.data6;
+	else if (!strcmp(Name, "TESR_ValleyMistData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Data;
+	else if (!strcmp(Name, "TESR_ValleyMistWindow"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Window;
+	else if (!strcmp(Name, "TESR_ValleyMistWindowPrev"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.WindowPrev;
+	else if (!strcmp(Name, "TESR_ValleyMistShade"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Shade;
+	else if (!strcmp(Name, "TESR_ValleyMistLight"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Light;
 	else if (!strcmp(Name, "TESR_SpecularData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Specular.SpecularData;
 	else if (!strcmp(Name, "TESR_TAAData"))
@@ -1296,6 +1307,7 @@ ShaderManager::ShaderManager() {
 	VolumetricFogEffect = NULL;
 	VolumetricLightEffect = NULL;
 	ValleyMistMapEffect = NULL;
+	ValleyMistEffect = NULL;
 	RainEffect = NULL;
 	SnowEffect = NULL;
 	ShadowsExteriorsEffect = NULL;
@@ -2835,8 +2847,10 @@ void ShaderManager::UpdateConstants() {
 
 	UpdateTAA(ShaderConst, jitterIndex, jitterPattern);
 
-	if (TheSettingManager->SettingsMain.Effects.VolumetricLight)
+	if (TheSettingManager->SettingsMain.Effects.VolumetricLight) {
 		UpdateVolumetricLight(ShaderConst, currentWeather, previousWeather, weatherPercent, dayPercent, currentClimate);
+		ValleyMist::UpdateConstants(ShaderConst);
+	}
 
 	UpdateSpecular(ShaderConst);
 }
@@ -3382,8 +3396,12 @@ void ShaderManager::CreateEffect(EffectRecordType EffectType) {
 				strcpy(MistFilename, EffectsPath);
 				strcat(MistFilename, "VolumetricLight\\ValleyMistMap.fx");
 				ValleyMistMapEffect = new EffectRecord();
-				if (!LoadEffect(ValleyMistMapEffect, MistFilename, NULL))
-					Logger::Log("WARNING: ValleyMistMap.fx not loaded; there is no mist in valleys. Enable CompileShaders once to build it.");
+				bool MistLoaded = LoadEffect(ValleyMistMapEffect, MistFilename, NULL);
+				strcpy(MistFilename, EffectsPath);
+				strcat(MistFilename, "VolumetricLight\\ValleyMist.fx");
+				ValleyMistEffect = new EffectRecord();
+				if (!LoadEffect(ValleyMistEffect, MistFilename, NULL) || !MistLoaded)
+					Logger::Log("WARNING: the ValleyMist effects are not loaded; there is no mist in valleys. Enable CompileShaders once to build them.");
 			}
 			break;
 		case EffectRecordType_Precipitations:
@@ -3485,6 +3503,7 @@ void ShaderManager::DisposeEffect(EffectRecord* TheEffect) {
 	else if (TheEffect == VolumetricFogEffect) VolumetricFogEffect = NULL;
 	else if (TheEffect == VolumetricLightEffect) VolumetricLightEffect = NULL;
 	else if (TheEffect == ValleyMistMapEffect) ValleyMistMapEffect = NULL;
+	else if (TheEffect == ValleyMistEffect) ValleyMistEffect = NULL;
 	else if (TheEffect == RainEffect) RainEffect = NULL;
 	else if (TheEffect == SnowEffect) SnowEffect = NULL;
 	else if (TheEffect == ShadowsExteriorsEffect) ShadowsExteriorsEffect = NULL;
@@ -3736,6 +3755,8 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	}
 	// Real worldspaces only: BehaveLikeExterior interiors get the sun but no volumetrics.
 	if (Effects->VolumetricLight && Player->GetWorldSpace()) {
+		if (ValleyMistEffect && ValleyMist::Visible() && !IsUnderwaterEffectActive(TheRenderManager->CameraPosition.z))
+			RunEffect(ValleyMistEffect, Device, RenderTarget, true, false);
 		RunEffect(VolumetricLightEffect, Device, RenderTarget, true, false);
 	}
 	if (Effects->SMAA) {
@@ -4995,6 +5016,7 @@ void ShaderManager::SwitchShaderStatus(const char* Name) {
 		Effects->VolumetricLight = Value;
 		DisposeEffect(VolumetricLightEffect);
 		DisposeEffect(ValleyMistMapEffect);
+		DisposeEffect(ValleyMistEffect);
 		if (Value) CreateEffect(EffectRecordType_VolumetricLight);
 	}
 	else if (!strcmp(Name, "ShadowsExteriors")) {

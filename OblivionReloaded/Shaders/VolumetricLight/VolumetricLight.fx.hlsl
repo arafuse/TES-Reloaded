@@ -235,12 +235,6 @@ float readDepth(in float2 coord : TEXCOORD0)
     return (2.0f * nearZ) / (nearZ + farZ - posZ * (farZ - nearZ));
 }
 
-// pow(g, 1.5), which fxc does not fold into g * sqrt(g) on its own.
-float Pow1_5(float g)
-{
-	return g * sqrt(g);
-}
-
 float ComputeScatteringSky(float lightDotView)
 {
     float result = 1.0f - SCATTERING_SKY * SCATTERING_SKY;

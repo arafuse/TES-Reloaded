@@ -245,6 +245,14 @@ struct ShaderConstants {
 	struct TAAStruct {
 		D3DXVECTOR4		Data;
 	};
+	/// Constants of ValleyMist.fx, written by ValleyMist.cpp.
+	struct ValleyMistStruct {
+		D3DXVECTOR4		Data;			///< x = strength, y = blend from the previous map (1 = done)
+		D3DXVECTOR4		Window;			///< xy = world position of the map's centre, z = 1 / its side
+		D3DXVECTOR4		WindowPrev;		///< the same for the previous map
+		D3DXVECTOR4		Shade;			///< rgb = mist in the shade
+		D3DXVECTOR4		Light;			///< rgb = sun or moon light, 0 below the horizon
+	};
 	struct VolumetricLightStruct {
 
 		D3DXVECTOR4 data1;
@@ -366,6 +374,7 @@ struct ShaderConstants {
 	TAAStruct				TAA;
 	VolumetricFogStruct		VolumetricFog;
 	VolumetricLightStruct	VolumetricLight;
+	ValleyMistStruct			ValleyMist;
 	bool					EveningTransLightDirSet;
 	D3DXVECTOR4				EveningTransLightDir;
 	bool					MorningTransLightDirSet;
@@ -717,7 +726,9 @@ public:
 	EffectRecord*			SharpeningEffect;
 	EffectRecord*			VolumetricFogEffect;
 	EffectRecord*			VolumetricLightEffect;
-	/// Turns the map of the land into mist heights (ValleyMist.cpp). Lives as long as VolumetricLightEffect.
+	/// Draws the mist in valleys. Lives as long as VolumetricLightEffect, as does ValleyMistMapEffect.
+	EffectRecord*			ValleyMistEffect;
+	/// Turns the map of the land into mist heights (ValleyMist.cpp).
 	EffectRecord*			ValleyMistMapEffect;
 	EffectRecord*			RainEffect;
 	EffectRecord*			SnowEffect;
