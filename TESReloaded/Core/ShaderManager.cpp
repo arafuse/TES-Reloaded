@@ -3885,11 +3885,17 @@ void ShaderManager::RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTargetPa
 void ShaderManager::RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTargetParam) {
 	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsAfterTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
+	DWORD ColorWrite = 15;
+
+	// The engine's get-hit effect leaves alpha writes off, and effects pass data between passes in alpha.
+	Device->GetRenderState(D3DRS_COLORWRITEENABLE, &ColorWrite);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
 	TheRenderManager->SetupSceneCamera();
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
 	Device->StretchRect(RenderTargetParam, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 	RenderEffects(RenderTargetParam);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, ColorWrite);
 	TheShaderManager->PrevWorldViewProjMatrix = TheRenderManager->WorldViewProjMatrix;
 }
 
