@@ -2652,10 +2652,6 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data1.x = std::lerp(previousValues.data1.x * TheShaderManager->previousModifier, currentValues.data1.x * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.y = std::lerp(previousValues.data1.y * TheShaderManager->previousModifier, currentValues.data1.y * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.z = std::lerp(previousValues.data1.z * TheShaderManager->previousModifier, currentValues.data1.z * TheShaderManager->currentModifier, weatherPercent);
-	float mistCompensation = VolumetricLightWeatherMath::MistCompensation(hasMoon, ShaderConst.ShadowMap.ShadowLightDir.w);
-	ShaderConst.VolumetricLight.data1.x *= mistCompensation;
-	ShaderConst.VolumetricLight.data1.y *= mistCompensation;
-	ShaderConst.VolumetricLight.data1.z *= mistCompensation;
 	ShaderConst.VolumetricLight.data1.w = std::lerp(TheShaderManager->previousAccumDistance, TheShaderManager->currentAccumDistance, weatherPercent);
 
 	ShaderConst.VolumetricLight.data2.x = std::lerp(previousValues.data2.x * TheShaderManager->previousModifier, currentValues.data2.x * TheShaderManager->currentModifier, weatherPercent);
@@ -2668,7 +2664,6 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data3.z = std::lerp(previousSettings->blurDistance * (1.0f/TheShaderManager->previousModifier), currentSettings->blurDistance * (1.0f/TheShaderManager->currentModifier), weatherPercent);
 	ShaderConst.VolumetricLight.data3.w = std::lerp(TheShaderManager->previousFogHeight, TheShaderManager->currentFogHeight, weatherPercent);
 
-	ShaderConst.VolumetricLight.data4.y = std::lerp(previousSettings->animatedFogToggle, currentSettings->animatedFogToggle, weatherPercent);
 	ShaderConst.VolumetricLight.data4.x = TheSettingManager->SettingsMain.Main.VolumetricLightResolution;
 	ShaderConst.VolumetricLight.data4.z = TheRenderManager->width;
 	ShaderConst.VolumetricLight.data4.w = TheRenderManager->height;
@@ -2680,13 +2675,58 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data6.z = std::lerp(previousValues.data6.z, currentValues.data6.z, weatherPercent);
 	ShaderConst.VolumetricLight.data6.w = dayPercent;
 
-	if (weatherPercent > 0.5f) {
+	bool incoming = weatherPercent > 0.5f;
+	if (incoming)
 		ShaderConst.VolumetricLight.data4.y = std::lerp(0.0f, currentSettings->animatedFogToggle * 2, weatherPercent - .5);
-		ShaderConst.VolumetricLight.data5.x = TheShaderManager->currentWind.x;
-		ShaderConst.VolumetricLight.data5.y = TheShaderManager->currentWind.y;
-		ShaderConst.VolumetricLight.data5.z = TheShaderManager->currentWind.z;
-	} else {
+	else
 		ShaderConst.VolumetricLight.data4.y = std::lerp(previousSettings->animatedFogToggle, 0.0f, weatherPercent * 2);
+
+	EaseVolumetricLight(ShaderConst, incoming, hasMoon);
+}
+
+void ShaderManager::EaseVolumetricLight(ShaderConstants& ShaderConst, bool incoming, bool hasMoon) {
+	static VolumetricLightWeatherMath::StateTransition<18> Transition;
+	static TESWorldSpace* LastWorld = NULL;
+	static double LastMs = 0.0;
+	const float kMistHidden = 0.02f;
+
+	double NowMs = TheFrameRateManager->GetPerformance();
+	double Seconds = max(0.0, (NowMs - LastMs) / 1000.0);
+	LastMs = NowMs;
+	TESWorldSpace* World = Player->GetWorldSpace();
+	if (World != LastWorld) Transition.Reset();
+	LastWorld = World;
+
+	ShaderConstants::VolumetricLightStruct& Light = ShaderConst.VolumetricLight;
+	const D3DXVECTOR3& Wind = TheShaderManager->currentWind;
+	bool windWaits = incoming && (Light.data5.x != Wind.x || Light.data5.y != Wind.y || Light.data5.z != Wind.z);
+	bool windNow = windWaits && Transition.IsNew();
+	// A new wind moves the whole mist pattern, so the wisps fade out before it and in again after it.
+	if (windWaits && !windNow) Light.data4.y = 0.0f;
+
+	float LightDirW = ShaderConst.ShadowMap.ShadowLightDir.w;
+	float Values[18] = {
+		Light.data1.x, Light.data1.y, Light.data1.z, Light.data1.w,
+		Light.data2.x, Light.data2.y, Light.data2.z, Light.data2.w,
+		Light.data3.x, Light.data3.y, Light.data3.w, Light.data4.y, Light.data5.w,
+		Light.data6.x, Light.data6.y, Light.data6.z, Light.data6.w, LightDirW,
+	};
+	Transition.Advance(Values, Seconds, TheSettingManager->SettingsMain.Main.VolumetricLightFadeTime);
+
+	float Scale = VolumetricLightWeatherMath::LightScale(hasMoon, Values[17], LightDirW);
+	Light.data1 = D3DXVECTOR4(Values[0] * Scale, Values[1] * Scale, Values[2] * Scale, Values[3]);
+	Light.data2 = D3DXVECTOR4(Values[4], Values[5], Values[6], Values[7]);
+	Light.data3.x = Values[8];
+	Light.data3.y = Values[9];
+	Light.data3.w = Values[10];
+	Light.data4.y = Values[11];
+	Light.data5.w = Values[12];
+	Light.data6 = D3DXVECTOR4(Values[13] * Scale, Values[14] * Scale, Values[15] * Scale, Values[16]);
+
+	if (windNow || (windWaits && Values[11] < kMistHidden)) {
+		Light.data5.x = Wind.x;
+		Light.data5.y = Wind.y;
+		Light.data5.z = Wind.z;
 	}
 }
 

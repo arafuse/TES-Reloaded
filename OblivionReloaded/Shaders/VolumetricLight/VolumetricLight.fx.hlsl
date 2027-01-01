@@ -14,15 +14,19 @@ float4x4 TESR_WorldViewProjectionTransform;
 float4x4 TESR_WorldTransform;
 float4x4 TESR_ShadowCameraToLightTransformNear;
 float4x4 TESR_ShadowCameraToLightTransformFar;
+float4x4 TESR_ShadowCameraToLightTransformNearPrev;
+float4x4 TESR_ShadowCameraToLightTransformFarPrev;
 float4x4 TESR_FarTerrainShadowTransform;
+float4x4 TESR_FarTerrainShadowTransformPrev;
 float4x4 TESR_ProjectionTransform;
 float4x4 TESR_ViewTransform;
 float4 TESR_ReciprocalResolution;
 float4 TESR_CameraPosition;
 float4 TESR_ShadowData;
+float4 TESR_ShadowFadeData; // x = blend from the previous near and far maps (1 = done)
 float4 TESR_ShadowBiasDeferred;
 float4 TESR_ShadowLightDir;
-float4 TESR_FarTerrainShadowData;
+float4 TESR_FarTerrainShadowData; // x = strength, z = blend from the previous map (1 = done)
 float4 TESR_WaterSettings;
 float4 TESR_GameTime;
 float4 TESR_Tick;
@@ -111,6 +115,30 @@ sampler2D TESR_FarTerrainShadowMap : register(s5) = sampler_state
     MINFILTER = POINT;
     MIPFILTER = POINT;
 };
+sampler2D TESR_ShadowMapBufferNearPrev : register(s6) = sampler_state
+{
+    ADDRESSU = CLAMP;
+    ADDRESSV = CLAMP;
+    MAGFILTER = LINEAR;
+    MINFILTER = LINEAR;
+    MIPFILTER = LINEAR;
+};
+sampler2D TESR_ShadowMapBufferFarPrev : register(s7) = sampler_state
+{
+    ADDRESSU = CLAMP;
+    ADDRESSV = CLAMP;
+    MAGFILTER = LINEAR;
+    MINFILTER = LINEAR;
+    MIPFILTER = LINEAR;
+};
+sampler2D TESR_FarTerrainShadowMapPrev : register(s8) = sampler_state
+{
+    ADDRESSU = CLAMP;
+    ADDRESSV = CLAMP;
+    MAGFILTER = POINT;
+    MINFILTER = POINT;
+    MIPFILTER = POINT;
+};
 
 static const float4x4 DITHER_PATTERN = { 0.0f, 0.5f, 0.125f, 0.625f, 0.75f, 0.22f, 0.875f, 0.375f, 0.1875f, 0.6875f, 0.0625f, 0.5625f, 0.9375f, 0.4375f, 0.8125f, 0.3125f };
 // Fraction of each screen axis the ray-march covers ([Main] VolumetricLightResolution, default
@@ -131,6 +159,8 @@ static const float darkness = TESR_ShadowData.y;
 // once-per-draw CPU preshaders, removing a mat4 mul per ray-march step (see main loop).
 static const float4x4 ShadowNearCombined = mul(TESR_WorldViewProjectionTransform, TESR_ShadowCameraToLightTransformNear);
 static const float4x4 ShadowFarCombined = mul(TESR_WorldViewProjectionTransform, TESR_ShadowCameraToLightTransformFar);
+static const float4x4 ShadowNearPrevCombined = mul(TESR_WorldViewProjectionTransform, TESR_ShadowCameraToLightTransformNearPrev);
+static const float4x4 ShadowFarPrevCombined = mul(TESR_WorldViewProjectionTransform, TESR_ShadowCameraToLightTransformFarPrev);
 
 static const int MARCH_NUM = 14; // Perf: was 25. Ray-march iteration count (both marches).
 static const float SCATTERING = 0.1f;
@@ -310,15 +340,38 @@ float GetLightAmount(float4 ShadowPos, float4 ShadowPosFar)
     return Lookup(ShadowPos, float2(0, 0));
 }
 
-// Share of the sun or moon that distant mountains leave at an absolute world position. Kept apart from
-// GetLightAmount because the AccumCutOff fade must not apply to it.
-float FarTerrainLight(float3 position)
+// 1 where the previous near and far maps leave the position lit, else 0. Same rules as GetLightAmount; tex2Dlod
+// keeps the lookups inside the branch that skips them while no blend is running.
+float WasLit(float3 position)
 {
-    float3 mapPos = mul(float4(position, 1.0f), TESR_FarTerrainShadowTransform).xyz;
-    float occluder = tex2Dlod(TESR_FarTerrainShadowMap, float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f)).r;
+    float3 nearPos = mul(float4(position, 1.0f), ShadowNearPrevCombined).xyz;
+    float3 farPos = mul(float4(position, 1.0f), ShadowFarPrevCombined).xyz;
+    bool useFar = OutsideShadowMap(nearPos);
+    float3 mapPos = useFar ? farPos : nearPos;
+    float4 mapUV = float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f);
+    float occluder = useFar ? tex2Dlod(TESR_ShadowMapBufferFarPrev, mapUV).r : tex2Dlod(TESR_ShadowMapBufferNearPrev, mapUV).r;
+    float bias = useFar ? TESR_ShadowBiasDeferred.w : TESR_ShadowBiasDeferred.z;
+    bool shadowed = occluder < mapPos.z - bias && !OutsideShadowMap(mapPos);
+    return shadowed && darkness < 1.0f ? 0.0f : 1.0f;
+}
+
+// Share of the sun or moon that distant mountains leave at an absolute world position, in one of the maps.
+float FarTerrainLightIn(sampler2D map, float4x4 transform, float3 position)
+{
+    float3 mapPos = mul(float4(position, 1.0f), transform).xyz;
+    float occluder = tex2Dlod(map, float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f)).r;
     if (OutsideShadowMap(mapPos))
         return 1.0f;
     return occluder < mapPos.z ? 1.0f - TESR_FarTerrainShadowData.x : 1.0f;
+}
+
+// Kept apart from GetLightAmount because the AccumCutOff fade must not apply to it.
+float FarTerrainLight(float3 position)
+{
+    float light = FarTerrainLightIn(TESR_FarTerrainShadowMap, TESR_FarTerrainShadowTransform, position);
+    [branch] if (TESR_FarTerrainShadowData.z < 1.0f)
+        light = lerp(FarTerrainLightIn(TESR_FarTerrainShadowMapPrev, TESR_FarTerrainShadowTransformPrev, position), light, TESR_FarTerrainShadowData.z);
+    return light;
 }
 
 float flowNoise(float3 uvw)
@@ -510,15 +563,14 @@ float4 VolumetricLight(VSOUT IN) : COLOR0
         
         float heightTransition = lerp(1, 0, smoothstep(HEIGHT - stepHeight, HEIGHT, currentPosition.z));
 
-        if (Shadow >= 1.0f)
-        {
-            accumLight += ((ComputeScatteringClamped(lightDotView, scatterFog.x, scatterCeiling).xxx * lightColor * terrainLight) + fog) * heightTransition;
-        }
-        else
-        {
-            accumLight += ((shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(currentPosition, TESR_CameraPosition.xyz))) * terrainLight) + fog) * heightTransition;
-        }
-        
+        float lit = Shadow >= 1.0f ? 1.0f : 0.0f;
+        [branch] if (TESR_ShadowFadeData.x < 1.0f)
+            lit = lerp(WasLit(currentPosition), lit, TESR_ShadowFadeData.x);
+
+        float3 litScatter = ComputeScatteringClamped(lightDotView, scatterFog.x, scatterCeiling).xxx * lightColor;
+        float3 blockedScatter = shadowedScatter * (1 - saturate(accumLightDistanceCutoff / distance(currentPosition, TESR_CameraPosition.xyz)));
+        accumLight += (lerp(blockedScatter, litScatter, lit) * terrainLight + fog) * heightTransition;
+
         currentPosition += step;
         noiseCurrentPosition += noiseStep;
         

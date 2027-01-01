@@ -752,5 +752,8 @@ private:
 	static void UpdateVolumetricFog(ShaderConstants& ShaderConst, float weatherPercent);
 	static void UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, const JitterPattern jitterPattern[2]);
 	static void UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate);
+	/// Turns the VolumetricLight values of this frame into eased ones, so weather and light changes never show
+	/// as a step. incoming: the new weather's wind should be the one in use.
+	static void EaseVolumetricLight(ShaderConstants& ShaderConst, bool incoming, bool hasMoon);
 	static void UpdateSpecular(ShaderConstants& ShaderConst);
 };

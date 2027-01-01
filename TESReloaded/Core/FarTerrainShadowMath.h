@@ -61,14 +61,14 @@ namespace FarTerrainShadowMath {
 		RedrawSwitch,	///< draw it again and use it at once
 	};
 
-	/// Decides on a redraw. SceneChanged: the pieces or the radius differ from the last draw, so the old map
-	/// is not worth blending from; the same goes for a player more than a whole radius away. CanBlend: there
-	/// is a second map to blend from. Blending: a blend is running, which an ordinary redraw waits for.
+	/// Decides on a redraw. SceneChanged: the pieces or the radius differ from the last draw. CanBlend: there is
+	/// a second map to blend from. Blending: a blend is running, which the next redraw waits for. A player more
+	/// than a whole radius away shares no ground with the old map, so it is replaced at once.
 	inline RedrawKind ChooseRedraw(bool Baked, bool SceneChanged, bool CanBlend, bool Blending, const float Center[3],
 		const float BakedLight[3], const float Player[3], const float Light[3], float Radius) {
 		float Drift[3] = { Player[0] - Center[0], Player[1] - Center[1], Player[2] - Center[2] };
-		if (!Baked || SceneChanged || Dot3(Drift, Drift) > Radius * Radius) return RedrawSwitch;
-		if (Blending || !IsStale(Center, BakedLight, Player, Light, Radius)) return RedrawNone;
+		if (!Baked || Dot3(Drift, Drift) > Radius * Radius) return RedrawSwitch;
+		if (Blending || !(SceneChanged || IsStale(Center, BakedLight, Player, Light, Radius))) return RedrawNone;
 		return CanBlend ? RedrawBlend : RedrawSwitch;
 	}
 

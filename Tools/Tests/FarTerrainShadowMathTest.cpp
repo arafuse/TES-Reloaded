@@ -103,8 +103,9 @@ static void RedrawRule() {
 	LightAt(30.4f, 90.0f, Turned);
 	const bool Baked = true, Changed = true, CanBlend = true, Blending = true;
 	CHECK(ChooseRedraw(!Baked, !Changed, CanBlend, !Blending, Center, L, Same, L, kRadius) == RedrawSwitch);
-	CHECK(ChooseRedraw(Baked, Changed, CanBlend, !Blending, Center, L, Same, L, kRadius) == RedrawSwitch);
-	CHECK(ChooseRedraw(Baked, Changed, CanBlend, Blending, Center, L, Same, L, kRadius) == RedrawSwitch);
+	CHECK(ChooseRedraw(Baked, Changed, CanBlend, !Blending, Center, L, Same, L, kRadius) == RedrawBlend);
+	CHECK(ChooseRedraw(Baked, Changed, CanBlend, Blending, Center, L, Same, L, kRadius) == RedrawNone);
+	CHECK(ChooseRedraw(Baked, Changed, !CanBlend, !Blending, Center, L, Same, L, kRadius) == RedrawSwitch);
 	CHECK(ChooseRedraw(Baked, !Changed, CanBlend, !Blending, Center, L, Teleported, L, kRadius) == RedrawSwitch);
 	CHECK(ChooseRedraw(Baked, !Changed, CanBlend, Blending, Center, L, Teleported, L, kRadius) == RedrawSwitch);
 	CHECK(ChooseRedraw(Baked, !Changed, CanBlend, !Blending, Center, L, Same, Turned, kRadius) == RedrawBlend);

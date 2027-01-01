@@ -967,6 +967,14 @@ void ShadowManager::SnapStaticFadeIfTeleported(SettingsShadowStruct::ExteriorsSt
 	}
 }
 
+bool ShadowManager::LeftStaticRegions(SettingsShadowStruct::ExteriorsStruct* S) {
+	for (int i = 0; i < 2; i++) {
+		D3DXVECTOR3 Drift = LookAtPosition - Regions[i].AnchorPos;
+		if (D3DXVec3Length(&Drift) > S->ShadowMapRadius[MapNear + i]) return true;
+	}
+	return false;
+}
+
 // Publish the crossfade scalar and, only while one is in flight, the previous bake's sample matrices.
 // The matrix math mirrors PublishCachedRegionSampleMatrix exactly — current clip -> camera-relative
 // world, translated by (Camera - Anchor) to reach anchor-relative world, then the baked projection —
@@ -1875,8 +1883,8 @@ void ShadowManager::RenderExteriorShadows() {
 				StaticFadeT = 1.0f;
 				ForceRebake = false;
 			}
-			else if (ForceRebake) {
-				// Cell change: both regions rebake together, as the old invalidation path did.
+			else if (ForceRebake && (!StaticFadeEnabled() || StaticFadeT >= 1.0f || LeftStaticRegions(ShadowsExteriors))) {
+				// Cell change: both regions rebake together. Waits for a running fade, which it would cut short.
 				ForceRebake = false;
 				BeginStaticCrossfade();
 				BakeStaticRegion(MapNear, ShadowsExteriors, SunDir);

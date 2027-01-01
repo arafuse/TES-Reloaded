@@ -180,6 +180,8 @@ public:
 	void					AdvanceStaticFade();
 	void					BeginStaticCrossfade();
 	void					SnapStaticFadeIfTeleported(SettingsShadowStruct::ExteriorsStruct* S);
+	/// Whether the look-at has left the area of either static map, as after a teleport.
+	bool					LeftStaticRegions(SettingsShadowStruct::ExteriorsStruct* S);
 	void					PublishStaticFadeConstants();
 	ShaderRecord*			ShadowMapVertex;
 	ShaderRecord*			ShadowMapPixel;

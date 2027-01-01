@@ -124,6 +124,7 @@ struct SettingsMainStruct {
 		UInt8	NearShellEnabled;				///< 0 never, 1 always, 2 only while the near distance is below RenderManager's NearShellAutoDistance
 		float	NearShellBoundary;
 		float	VolumetricLightResolution;
+		float	VolumetricLightFadeTime;		///< seconds the haze and light shafts take to follow a sudden change of weather or light (0 = at once)
 		// Runs the post chain as a 3-buffer rotation instead of copying through the render target
 		// between effects. Removes nearly every full-screen FP16 StretchRect in the chain.
 		// Default ON - the legacy path is left byte-identical so this can still be A/B'd in game.
@@ -419,6 +420,7 @@ struct SettingsShadowStruct {
 		float				GroundStrength;		// strength of the shadows distant land casts on itself, 0..1 (0 = off)
 		int					ShadowMapSize;		// pixels; 0 = never created. Read at startup only
 		float				ShadowMapRadius;	// game units covered on each side of the player
+		float				FadeTime;			// seconds to blend over to an updated map (0 = at once)
 	};
 
 	// Unified point-light shadow settings: one section governing both interiors and exteriors

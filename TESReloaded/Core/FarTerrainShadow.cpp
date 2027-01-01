@@ -22,6 +22,7 @@ static float		BakedCenter[3];
 static float		BakedLight[3];
 static float		BakedRadius			= 0.0f;
 static UInt32		BakedFingerprint	= 0;
+static TESWorldSpace*	BakedWorld		= NULL;
 
 /// Progress from the previous map to the current one; 1 = no blend running.
 static float		BlendProgress		= 1.0f;
@@ -160,7 +161,7 @@ namespace FarTerrainShadow {
 			if (MapTexture) { MapTexture->Release(); MapTexture = NULL; }
 			return;
 		}
-		if (TheSettingManager->SettingsShadows.Exteriors.FadeTime <= 0.0f) return;
+		if (TheSettingManager->SettingsShadows.FarTerrain.FadeTime <= 0.0f) return;
 		if (FAILED(Device->CreateTexture(MapSize, MapSize, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &PrevTexture, NULL)) ||
 			FAILED(PrevTexture->GetSurfaceLevel(0, &PrevSurface))) {
 			Logger::Log("[FarTerrain] blend map allocation FAILED (size %u): redraws switch at once", MapSize);
@@ -189,32 +190,36 @@ namespace FarTerrainShadow {
 		float GroundStrength = Settings.GroundStrength;
 		if (!MapTexture || (HazeStrength <= 0.0f && GroundStrength <= 0.0f)) return;
 		if (!TheShadowManager->ShadowMapVertexShader || !TheShadowManager->ShadowMapPixelShader) return;
-		if (!Player->GetWorldSpace()) return;
+		TESWorldSpace* World = Player->GetWorldSpace();
+		if (!World) return;
+		if (World != BakedWorld) Baked = false;
 
 		Pieces.clear();
 		CollectPieces(Tes->LODRoot);
-		if (Pieces.empty()) return;
+		if (Pieces.empty() && !Baked) return;
 
 		// ShadowsExteriors applies the horizon fade itself: it dims lit land at dusk even without shadows.
 		D3DXVECTOR4& Data = TheShaderManager->ShaderConst.ShadowMap.FarTerrainData;
 		Data = D3DXVECTOR4(HazeStrength, GroundStrength, 1.0f, 1.0f / (float)MapSize);
 		if (Horizon <= 0.0f) return;
 
-		UInt32 Loaded = Fingerprint();
+		// While the landscape is being swapped there can be no pieces at all: the last map still holds then.
+		UInt32 Loaded = Pieces.empty() ? BakedFingerprint : Fingerprint();
 		float Position[3] = { Player->pos.x, Player->pos.y, Player->pos.z };
 		float Light[3] = { LightDir.x, LightDir.y, LightDir.z };
-		float FadeTime = TheSettingManager->SettingsShadows.Exteriors.FadeTime;
+		float FadeTime = Settings.FadeTime;
 		AdvanceBlend(FadeTime);
 
 		bool SceneChanged = Loaded != BakedFingerprint || Settings.ShadowMapRadius != BakedRadius;
 		RedrawKind Redraw = ChooseRedraw(Baked, SceneChanged, PrevSurface && FadeTime > 0.0f, BlendProgress < 1.0f,
 			BakedCenter, BakedLight, Position, Light, BakedRadius);
-		if (Redraw != RedrawNone) {
+		if (Redraw != RedrawNone && !Pieces.empty()) {
 			BlendProgress = Redraw == RedrawBlend && BeginBlend(Device) ? 0.0f : 1.0f;
 			memcpy(BakedCenter, Position, sizeof(BakedCenter));
 			memcpy(BakedLight, Light, sizeof(BakedLight));
 			BakedRadius = Settings.ShadowMapRadius;
 			BakedFingerprint = Loaded;
+			BakedWorld = World;
 			Bake(Device);
 			Baked = true;
 		}

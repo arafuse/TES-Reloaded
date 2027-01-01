@@ -168,6 +168,8 @@ SettingManager::SettingManager() {
 	// since 0 clips the march away and > 1 runs it off the buffer.
 	GetPrivateProfileStringA("Main", "VolumetricLightResolution", "0.8", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.VolumetricLightResolution = max(0.05f, min(1.0f, (float)atof(value)));
+	GetPrivateProfileStringA("Main", "VolumetricLightFadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, (float)atof(value));
 	GetPrivateProfileStringA("Main", "ScreenshotPath", "\\Screenshots", value, SettingStringBuffer, Filename);
 	if (value[0] == '\\') {
 		strcpy(SettingsMain.Main.ScreenshotPath, CurrentPath);
@@ -1478,6 +1480,8 @@ void SettingManager::LoadSettings() {
 	if (SettingsShadows.FarTerrain.ShadowMapSize) SettingsShadows.FarTerrain.ShadowMapSize = std::clamp(SettingsShadows.FarTerrain.ShadowMapSize, 256, 4096);
 	GetPrivateProfileStringA("FarTerrain", "ShadowMapRadius", "65536.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp((float)atof(value), 8192.0f, 200000.0f);
+	GetPrivateProfileStringA("FarTerrain", "FadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.FadeTime = max(0.0f, (float)atof(value));
 
 	// One [Point] section drives point-light shadows in interiors and exteriors.
 	SettingsShadows.Point.Enabled = GetPrivateProfileIntA("Point", "Enabled", 1, Filename);
@@ -1589,6 +1593,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "OcclusionCullActors", ToString(SettingsMain.Main.OcclusionCullActors).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "OcclusionActorMargin", ToString(SettingsMain.Main.OcclusionActorMargin).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightResolution", ToString(SettingsMain.Main.VolumetricLightResolution).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightFadeTime", ToString(SettingsMain.Main.VolumetricLightFadeTime).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumNew", ToString(SettingsMain.Main.MoonPhaseLumNew).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumQtr", ToString(SettingsMain.Main.MoonPhaseLumQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
@@ -1918,6 +1923,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("FarTerrain", "Strength", ToString(SettingsShadows.FarTerrain.Strength).c_str(), Filename);
 			WritePrivateProfileStringA("FarTerrain", "GroundStrength", ToString(SettingsShadows.FarTerrain.GroundStrength).c_str(), Filename);
 			WritePrivateProfileStringA("FarTerrain", "ShadowMapRadius", ToString(SettingsShadows.FarTerrain.ShadowMapRadius).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "FadeTime", ToString(SettingsShadows.FarTerrain.FadeTime).c_str(), Filename);
 			SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
 			WritePrivateProfileStringA("Point", "Enabled", ToString(Point->Enabled).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "UsePostProcessing", ToString(Point->UsePostProcessing).c_str(), Filename);
@@ -2378,6 +2384,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["OcclusionCullActors"] = SettingsMain.Main.OcclusionCullActors;
 				Settings["OcclusionActorMargin"] = SettingsMain.Main.OcclusionActorMargin;
 				Settings["VolumetricLightResolution"] = SettingsMain.Main.VolumetricLightResolution;
+				Settings["VolumetricLightFadeTime"] = SettingsMain.Main.VolumetricLightFadeTime;
 				Settings["ScreenshotKey"] = SettingsMain.Main.ScreenshotKey;
 				Settings["FPSOverlay"] = SettingsMain.Main.FPSOverlay;
 				Settings["DirectionalLightOverride"] = SettingsMain.Main.DirectionalLightOverride;
@@ -2740,6 +2747,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["Strength"] = SettingsShadows.FarTerrain.Strength;
 				Settings["GroundStrength"] = SettingsShadows.FarTerrain.GroundStrength;
 				Settings["ShadowMapRadius"] = SettingsShadows.FarTerrain.ShadowMapRadius;
+				Settings["FadeTime"] = SettingsShadows.FarTerrain.FadeTime;
 			}
 			else if (!strcmp(Section, "Point")) {
 				SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
@@ -3061,6 +3069,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.OcclusionActorMargin = max(0.0f, Value);
 				else if (!strcmp(Setting, "VolumetricLightResolution"))
 					SettingsMain.Main.VolumetricLightResolution = std::clamp(Value, 0.05f, 1.0f);
+				else if (!strcmp(Setting, "VolumetricLightFadeTime"))
+					SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, Value);
 				else if (!strcmp(Setting, "ScreenshotKey"))
 					SettingsMain.Main.ScreenshotKey = Value;
 				else if (!strcmp(Setting, "FPSOverlay"))
@@ -3707,6 +3717,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsShadows.FarTerrain.GroundStrength = std::clamp(Value, 0.0f, 1.0f);
 				else if (!strcmp(Setting, "ShadowMapRadius"))
 					SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp(Value, 8192.0f, 200000.0f);
+				else if (!strcmp(Setting, "FadeTime"))
+					SettingsShadows.FarTerrain.FadeTime = max(0.0f, Value);
 			}
 			else if (!strcmp(Section, "ExteriorsNear")) {
 				if (!strcmp(Setting, "Enabled"))
