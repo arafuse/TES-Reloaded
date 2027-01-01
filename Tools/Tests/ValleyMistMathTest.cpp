@@ -83,6 +83,9 @@ static void WetNightHoldsThroughTheMorning() {
 	CHECK(Night.Update(5, 1.0f, 0.0f, true));		// no mist left
 	CHECK(Night.Update(5, 1.0f, 0.5f, true));		// it clears up again
 	CHECK(!Night.Update(6, 1.0f, 1.0f, false));		// waited into the next morning
+	CHECK(Night.Update(7, 1.0f, 1.0f, true));
+	Night.Reset();									// a save from the same morning, before the rain
+	CHECK(!Night.Update(7, 1.0f, 1.0f, false));
 	WetNightMemory Loaded;
 	CHECK(Loaded.Update(0, 1.0f, 1.0f, true));		// loaded in the middle of the morning, on the first day
 }

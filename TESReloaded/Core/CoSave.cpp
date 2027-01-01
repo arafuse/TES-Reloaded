@@ -2,6 +2,7 @@
 #include "Wind.h"
 #include "WetActors.h"
 #include "RainMemory.h"
+#include "ValleyMist.h"
 #include "RainProbe.h"
 #include "OcclusionCulling.h"
 
@@ -81,6 +82,7 @@ static void LoadCallback(void* Reserved) {
 	SetWindState(NULL);
 	SetWetActorRecords(NULL, 0);
 	TheRainMemory().Load(NULL);
+	ValleyMist::ResetMorning();
 	ResetRainProbe();
 	ResetOcclusionCull();
 	while (CoSave->GetNextRecordInfo(&Type, &Version, &Length)) {
@@ -99,6 +101,7 @@ static void NewGameCallback(void* Reserved) {
 	SetWindState(NULL);
 	SetWetActorRecords(NULL, 0);
 	TheRainMemory().Load(NULL);
+	ValleyMist::ResetMorning();
 	ResetRainProbe();
 	ResetOcclusionCull();
 

@@ -14,14 +14,15 @@ struct RainState {
 /// proven by Tools/Tests/RainMemoryTest.cpp.
 class RainMemory {
 public:
-	/// Records the weather at a game time in hours. Call once per frame outdoors.
+	/// Records the weather at a game time in hours. Call once per frame outdoors. Time since the last call counts
+	/// as rain only if it was raining then too.
 	void Update(double GameHours, bool Raining) {
 		if (Started && IsDayJump(GameHours)) return;
 		SameJumps = 0;
 		double Passed = Started ? GameHours - Now : 0.0;
 		if (GameHours < LastRain) Forget();
 		if (Raining) {
-			float Wet = (Started && Passed > 0.0 ? (float)(Passed / kSoakHours) : 0.0f) + (WasRaining ? Wetness : GlowAt(GameHours));
+			float Wet = (WasRaining && Passed > 0.0 ? (float)(Passed / kSoakHours) : 0.0f) + (WasRaining ? Wetness : GlowAt(GameHours));
 			Wetness = std::fmin(Wet, 1.0f);
 			LastRain = GameHours;
 		}

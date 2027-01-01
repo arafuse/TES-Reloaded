@@ -31,6 +31,16 @@ static void ShowersGiveLessGlow() {
 	CHECK_NEAR(Short.Glow(), 0.5, 0.02);
 }
 
+/// Time before the first rain that was seen is not rain, however long it was.
+static void UnseenTimeIsNotRain() {
+	RainMemory Rain;
+	Play(Rain, 9.0, 10.0, false);
+	Rain.Update(12.0, true);
+	CHECK(Rain.Glow() < 0.05f);
+	Rain.Update(12.25, true);
+	CHECK_NEAR(Rain.Glow(), 0.5, 0.05);
+}
+
 static void GlowFadesOverTwoHours() {
 	RainMemory Rain;
 	Play(Rain, 10.0, 11.0, true);
@@ -59,8 +69,11 @@ static void NewRainNeverDimsTheGlow() {
 	RainMemory Rain;
 	Play(Rain, 10.0, 11.0, true);
 	Play(Rain, 11.0, 12.0, false);
+	float Dry = Rain.Glow();
+	Rain.Update(12.0 + kStep, true);		// up to here the glow was still fading
 	float Before = Rain.Glow();
-	for (int i = 1; i <= 60; i++) {
+	CHECK_NEAR(Before, Dry, 0.01);
+	for (int i = 2; i <= 60; i++) {
 		Rain.Update(12.0 + i * kStep, true);
 		CHECK(Rain.Glow() >= Before - 0.0001f);
 		Before = Rain.Glow();
@@ -140,6 +153,7 @@ static void FactorIsOneWithoutGlow() {
 int main() {
 	DryAtFirst();
 	ShowersGiveLessGlow();
+	UnseenTimeIsNotRain();
 	GlowFadesOverTwoHours();
 	WaitingCountsAsTime();
 	NewRainNeverDimsTheGlow();

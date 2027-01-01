@@ -30,6 +30,7 @@ static float			BlendProgress		= 1.0f;
 static double			BlendLastMs			= 0.0;
 static float			MistStrength		= 0.0f;
 static bool				MapFailed			= false;	// the map could not be drawn, so the mist stays off
+static WetNightMemory	Morning;	// whether this morning follows a wet night
 
 static bool CreateTarget(IDirect3DDevice9* Device, UInt32 Size, D3DFORMAT Format, IDirect3DTexture9** Texture, IDirect3DSurface9** Surface) {
 	return SUCCEEDED(Device->CreateTexture(Size, Size, 1, D3DUSAGE_RENDERTARGET, Format, D3DPOOL_DEFAULT, Texture, NULL)) &&
@@ -97,6 +98,8 @@ static UInt32 DrawGround(IDirect3DDevice9* Device) {
 	D3DVIEWPORT9 Viewport = { 0, 0, (DWORD)kGroundSize, (DWORD)kGroundSize, 0.0f, 1.0f };
 
 	FarTerrainShadowMath::BuildProjection(kFromAbove, kRadius, Const.ShadowMap.ShadowViewProj.m);
+	// The shadow map shaders read these two; others need them as they were.
+	const D3DXVECTOR4 ShadowData = Const.Shadow.Data;
 	Const.Shadow.Data.x = 0.0f;
 	Const.Shadow.Data.y = 0.0f;
 	Device->SetRenderTarget(0, GroundSurface);
@@ -112,6 +115,7 @@ static UInt32 DrawGround(IDirect3DDevice9* Device) {
 	Device->BeginScene();
 	UInt32 Drawn = DistantLand::Draw(Device, BakedCenter, 0.0f);
 	Device->EndScene();
+	Const.Shadow.Data = ShadowData;
 	return Drawn;
 }
 
@@ -171,8 +175,7 @@ static float TargetStrength(TESWorldSpace* World, float Hour, float WindSpeed, d
 	float Weather = WeatherFactor(TheSettingManager->MatchBasicWeather(WorldSky->firstWeather));
 	if (WorldSky->secondWeather)
 		Weather = std::lerp(WeatherFactor(TheSettingManager->MatchBasicWeather(WorldSky->secondWeather)), Weather, WorldSky->weatherPercent);
-	static WetNightMemory Night;
-	bool WetNight = Night.Update(Day, Time, Weather, TheRainMemory().RainedSince(Day * 24.0 + SunriseBegin - kBuildHours - 12.0));
+	bool WetNight = Morning.Update(Day, Time, Weather, TheRainMemory().RainedSince(Day * 24.0 + SunriseBegin - kBuildHours - 12.0));
 	float DayValue = DayFactor(Day, TopmostWorld(World)->refID, WetNight);
 	float Wind = WindFactor(WindSpeed);
 	float Sun = VolumetricLightWeatherMath::HasSun(Climate->sun.ddsPath.m_data) ? 1.0f : 0.0f;
@@ -207,6 +210,10 @@ namespace ValleyMist {
 
 	IDirect3DTexture9* PreviousTexture() {
 		return PrevTexture;
+	}
+
+	void ResetMorning() {
+		Morning.Reset();
 	}
 
 	bool Visible() {

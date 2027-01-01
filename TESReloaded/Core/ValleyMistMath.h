@@ -86,6 +86,9 @@ namespace ValleyMistMath {
 			return Wet;
 		}
 
+		/// Forgets the answer, for a loaded or a new game.
+		void Reset() { Day = -1; }
+
 	private:
 		int Day = -1;
 		bool Wet = false;

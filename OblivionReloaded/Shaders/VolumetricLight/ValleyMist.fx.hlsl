@@ -19,7 +19,7 @@ float4 TESR_ShadowBiasDeferred;
 float4 TESR_ShadowLightDir;
 float4 TESR_FarTerrainShadowData; // x = strength, 0 while the light is below the horizon; z = blend from the previous map (1 = done)
 float4 TESR_Tick;
-float4 TESR_VolumetricLightData4; // x = ray-march resolution scale, zw = screen size
+float4 TESR_VolumetricLightData4; // x = ray-march resolution scale, y = 0 while the wind changes, zw = screen size
 float4 TESR_VolumetricLightData5; // xyz = wind
 float4 TESR_ValleyMistData; // x = strength, y = blend from the previous map (1 = done)
 float4 TESR_ValleyMistWindow; // xy = world position of the map's centre, z = 1 / its side
@@ -143,6 +143,8 @@ float4 MistMarch(VSOUT IN) : COLOR0
     float2 cell = abs(uv) * TESR_VolumetricLightData4.zw * resPercent;
     float dither = DITHER_PATTERN[int(cell.x) % 4][int(cell.y) % 4];
     float3 drift = TESR_VolumetricLightData5.xyz * (TESR_Tick.y * 0.15f);
+    // A new wind moves the whole pattern at once, so the pattern fades out around that moment.
+    float noiseAmount = NOISE_AMOUNT * saturate(TESR_VolumetricLightData4.y);
     float phase = 0.75f / Pow1_5(1.25f - dot(direction, TESR_ShadowLightDir.xyz));
     float3 sunlight = TESR_ValleyMistLight.rgb * (1.0f - TESR_ValleyMistShade.rgb) * saturate(SUN_GAIN * phase);
 
@@ -158,7 +160,7 @@ float4 MistMarch(VSOUT IN) : COLOR0
             float density = MistDensity(position);
             [branch] if (density > 0.0f)
             {
-                density *= 1.0f + NOISE_AMOUNT * clamp(noise((position - drift) / NOISE_SIZE), -1.0f, 1.0f);
+                density *= 1.0f + noiseAmount * clamp(noise((position - drift) / NOISE_SIZE), -1.0f, 1.0f);
                 float stays = exp(-EXTINCTION * TESR_ValleyMistData.x * density * span * 2.0f * share / MARCH_NUM);
                 mist += remaining * (1.0f - stays) * (TESR_ValleyMistShade.rgb + sunlight * LightVisible(position));
                 remaining *= stays;

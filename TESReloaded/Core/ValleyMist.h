@@ -23,6 +23,9 @@ namespace ValleyMist {
 	/// frame, after the weather's fog and sun colours and ShadowLightDir are known.
 	void UpdateConstants(ShaderConstants& ShaderConst);
 
+	/// Forgets what is remembered about the current morning. When a game is loaded or started.
+	void ResetMorning();
+
 	/// Whether there is mist to draw: some strength, and a map.
 	bool Visible();
 
