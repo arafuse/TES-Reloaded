@@ -40,13 +40,13 @@ neither failure mode occurs (zero ambient would restore full-depth point shadows
 near point lights; too large would erase point shadows). STILL UNPROVEN: that these exact values are
 the shader's AmbientColor / PSLightColor[0]; only a constant dump from a lit draw would settle it.
 
-**Slot limit:** 12 (`PointShadowLightMax` in SettingManager.h; `[Point] LightCount` defaults to 4). It is a
+**Slot limit:** 12 (`PointShadowLightMax` in SettingManager.h; `[Point] LightCountInt` defaults to 8, `LightCountExt` to 4, picked by `GetWorldSpace()`). It is a
 hard ceiling for a single pass: the 12 cubes plus 4 other samplers in `ShadowsPoint.fx.hlsl` fill all 16
 ps_3_0 sampler registers. Constants are tight too (177 of 224): the PCF row loop must stay a real `[loop]`,
 because unrolling it for 12 slots fails to compile (X4507). `FOR_EACH_POINT_SLOT` in `SceneLightTotal.hlsl`
 lists the slots by hand, so it must match the constant. Effect samplers bind by declaration order, so
 `register(sN)` must equal the sampler's position in the file. All 12 cubes are allocated at startup
-whatever LightCount is (~72 MB at size 512). Frame cost above 4 lights is NOT yet measured.
+whatever the light counts are (~72 MB at size 512). Frame cost above 4 lights is NOT yet measured.
 
 **How to apply:**
 - Overlap is approximate: the point pass runs after the sun pass and cannot see `sun`, so where both
