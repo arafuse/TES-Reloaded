@@ -90,6 +90,26 @@ static void WetNightHoldsThroughTheMorning() {
 	CHECK(Loaded.Update(0, 1.0f, 1.0f, true));		// loaded in the middle of the morning, on the first day
 }
 
+/// The noise tile is repeated across the land, so its edges must meet, and it must not change the average density.
+static void NoiseTileRepeatsWithoutSeams() {
+	const float Cells = (float)kNoiseCells;
+	float Sum = 0.0f, Least = 0.0f, Most = 0.0f;
+	int Count = 0;
+	for (float Y = 0.05f; Y < Cells; Y += 0.13f) {
+		CHECK(std::fabs(TileNoise(0.0f, Y) - TileNoise(Cells, Y)) < 0.001f);
+		CHECK(std::fabs(TileNoise(Y, 0.0f) - TileNoise(Y, Cells)) < 0.001f);
+		CHECK(std::fabs(TileNoise(Cells - 0.01f, Y) - TileNoise(0.01f, Y)) < 0.1f);
+		for (float X = 0.05f; X < Cells; X += 0.13f, Count++) {
+			float Value = TileNoise(X, Y);
+			Sum += Value;
+			Least = std::fmin(Least, Value);
+			Most = std::fmax(Most, Value);
+		}
+	}
+	CHECK(std::fabs(Sum / Count) < 0.03f);
+	CHECK(Least < -0.6f && Least > -1.1f && Most > 0.6f && Most < 1.1f);
+}
+
 int main() {
 	GridIsFixed();
 	MistFillsValleys();
@@ -99,6 +119,7 @@ int main() {
 	WindAndWeatherClearTheMist();
 	EveryDayHasItsOwnMist();
 	WetNightHoldsThroughTheMorning();
+	NoiseTileRepeatsWithoutSeams();
 	if (Failures) { std::printf("ValleyMistMathTest: %d failure(s)\n", Failures); return 1; }
 	std::printf("ValleyMistMathTest: all passed\n");
 	return 0;

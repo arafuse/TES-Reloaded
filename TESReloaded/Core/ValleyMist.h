@@ -15,6 +15,9 @@ namespace ValleyMist {
 	/// The mist map as it was before the last redraw, for blending.
 	IDirect3DTexture9* PreviousTexture();
 
+	/// Repeating noise that breaks up the density of the mist; one channel, about -1 to 1.
+	IDirect3DTexture9* NoiseTexture();
+
 	/// Draws the map again if the player or the loaded land has changed enough; does nothing while there is no
 	/// mist. During the shadow passes, in exteriors. Leaves one of its maps bound as the render target.
 	void UpdateMap(IDirect3DDevice9* Device);

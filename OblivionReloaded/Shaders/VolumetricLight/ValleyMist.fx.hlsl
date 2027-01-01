@@ -38,6 +38,7 @@ sampler2D TESR_ShadowMapBufferFarPrev : register(s7) = sampler_state { ADDRESSU 
 sampler2D TESR_FarTerrainShadowMapPrev : register(s8) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = POINT; MINFILTER = POINT; MIPFILTER = POINT; };
 sampler2D TESR_ValleyMistMap : register(s9) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 sampler2D TESR_ValleyMistMapPrev : register(s10) = sampler_state { ADDRESSU = CLAMP; ADDRESSV = CLAMP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
+sampler2D TESR_ValleyMistNoise : register(s11) = sampler_state { ADDRESSU = WRAP; ADDRESSV = WRAP; MAGFILTER = LINEAR; MINFILTER = LINEAR; MIPFILTER = NONE; };
 
 static const float4x4 DITHER_PATTERN = { 0.0f, 0.5f, 0.125f, 0.625f, 0.75f, 0.22f, 0.875f, 0.375f, 0.1875f, 0.6875f, 0.0625f, 0.5625f, 0.9375f, 0.4375f, 0.8125f, 0.3125f };
 static const float resPercent = TESR_VolumetricLightData4.x;
@@ -51,6 +52,7 @@ static const int MARCH_NUM = 16;
 static const float RADIUS = 80000.0f;           // ValleyMistMath::kRadius
 static const float EXTINCTION = 0.000115525f;   // ln(2) / 6000: full mist hides half of what is 6000 units away
 static const float NOISE_SIZE = 3000.0f;
+static const float NOISE_CELLS = 32.0f;         // ValleyMistMath::kNoiseCells
 static const float NOISE_AMOUNT = 0.4f;
 static const float SUN_GAIN = 0.35f;
 
@@ -107,13 +109,43 @@ float HighestMist(float2 position)
     return top;
 }
 
-// Share of the sun or moon that reaches a position. Mountains always block it fully here.
-float LightVisible(float3 position)
+// Noise of about -1 to 1. Height shifts the pattern sideways, so that it differs between layers.
+float MistNoise(float3 cell)
 {
-    float lit = IsLit(position);
+    return tex2Dlod(TESR_ValleyMistNoise, float4((cell.xy + cell.z * float2(0.6f, 0.45f)) / NOISE_CELLS, 0.0f, 0.0f)).r;
+}
+
+// Where a ray lies in the current shadow maps. Places along it are start + step * distance, which saves three
+// matrix products per march step.
+struct ShadowRay
+{
+    float3 nearStart, nearStep, farStart, farStep, terrainStart, terrainStep;
+};
+
+ShadowRay ToShadowMaps(float3 origin, float3 direction)
+{
+    ShadowRay ray;
+    ray.nearStart = mul(float4(origin, 1.0f), ShadowNearCombined).xyz;
+    ray.nearStep = mul(float4(direction, 0.0f), ShadowNearCombined).xyz;
+    ray.farStart = mul(float4(origin, 1.0f), ShadowFarCombined).xyz;
+    ray.farStep = mul(float4(direction, 0.0f), ShadowFarCombined).xyz;
+    ray.terrainStart = mul(float4(origin, 1.0f), TESR_FarTerrainShadowTransform).xyz;
+    ray.terrainStep = mul(float4(direction, 0.0f), TESR_FarTerrainShadowTransform).xyz;
+    return ray;
+}
+
+// Share of the sun or moon that reaches a position on the ray. Mountains always block it fully here. The maps being
+// blended away from keep their matrix products: with them on the ray too, fxc compiles a wrong picture.
+float LightVisible(ShadowRay ray, float distance, float3 position)
+{
+    float lit = LitAt(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar, ray.nearStart + ray.nearStep * distance, ray.farStart + ray.farStep * distance);
     [branch] if (TESR_ShadowFadeData.x < 1.0f)
         lit = lerp(WasLit(position), lit, TESR_ShadowFadeData.x);
-    return lit * FarTerrainLight(position, TESR_FarTerrainShadowData.x > 0.0f ? 1.0f : 0.0f);
+    float strength = TESR_FarTerrainShadowData.x > 0.0f ? 1.0f : 0.0f;
+    float terrain = FarTerrainLightAt(TESR_FarTerrainShadowMap, ray.terrainStart + ray.terrainStep * distance, strength);
+    [branch] if (TESR_FarTerrainShadowData.z < 1.0f)
+        terrain = lerp(FarTerrainLightIn(TESR_FarTerrainShadowMapPrev, TESR_FarTerrainShadowTransformPrev, position, strength), terrain, TESR_FarTerrainShadowData.z);
+    return lit * terrain;
 }
 
 // rgb = light from the mist, a = share of the scene behind it that stays visible.
@@ -152,17 +184,19 @@ float4 MistMarch(VSOUT IN) : COLOR0
     float remaining = 1.0f;
     [branch] if (span > 0.0f)
     {
+        ShadowRay ray = ToShadowMaps(camera, direction);
         for (int i = 0; i < MARCH_NUM; i++)
         {
             // Steps grow with distance, so that nearby shadows stay sharp.
             float share = (i + dither) / MARCH_NUM;
-            float3 position = camera + direction * (start + span * share * share);
+            float distance = start + span * share * share;
+            float3 position = camera + direction * distance;
             float density = MistDensity(position);
             [branch] if (density > 0.0f)
             {
-                density *= 1.0f + noiseAmount * clamp(noise((position - drift) / NOISE_SIZE), -1.0f, 1.0f);
+                density *= 1.0f + noiseAmount * clamp(MistNoise((position - drift) / NOISE_SIZE), -1.0f, 1.0f);
                 float stays = exp(-EXTINCTION * TESR_ValleyMistData.x * density * span * 2.0f * share / MARCH_NUM);
-                mist += remaining * (1.0f - stays) * (TESR_ValleyMistShade.rgb + sunlight * LightVisible(position));
+                mist += remaining * (1.0f - stays) * (TESR_ValleyMistShade.rgb + sunlight * LightVisible(ray, distance, position));
                 remaining *= stays;
             }
         }

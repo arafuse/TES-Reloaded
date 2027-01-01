@@ -109,12 +109,10 @@ float GetLightAmount(float4 ShadowPos, float4 ShadowPosFar)
     return Lookup(ShadowPos, float2(0, 0));
 }
 
-// 1 where a pair of near and far maps leaves the position lit, else 0. Same rules as GetLightAmount; tex2Dlod
-// allows the lookups inside a branch.
-float LitIn(sampler2D nearMap, sampler2D farMap, float4x4 nearTransform, float4x4 farTransform, float3 position)
+// 1 where a pair of near and far maps leaves a position lit, else 0, from its place in both maps. Same rules as
+// GetLightAmount; tex2Dlod allows the lookups inside a branch.
+float LitAt(sampler2D nearMap, sampler2D farMap, float3 nearPos, float3 farPos)
 {
-    float3 nearPos = mul(float4(position, 1.0f), nearTransform).xyz;
-    float3 farPos = mul(float4(position, 1.0f), farTransform).xyz;
     bool useFar = OutsideShadowMap(nearPos);
     float3 mapPos = useFar ? farPos : nearPos;
     float4 mapUV = float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f);
@@ -124,25 +122,25 @@ float LitIn(sampler2D nearMap, sampler2D farMap, float4x4 nearTransform, float4x
     return shadowed && darkness < 1.0f ? 0.0f : 1.0f;
 }
 
-float IsLit(float3 position)
-{
-    return LitIn(TESR_ShadowMapBufferNear, TESR_ShadowMapBufferFar, ShadowNearCombined, ShadowFarCombined, position);
-}
-
-// The same for the maps that are being blended away from.
+// The same for an absolute world position, in the maps that are being blended away from.
 float WasLit(float3 position)
 {
-    return LitIn(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev, ShadowNearPrevCombined, ShadowFarPrevCombined, position);
+    return LitAt(TESR_ShadowMapBufferNearPrev, TESR_ShadowMapBufferFarPrev,
+        mul(float4(position, 1.0f), ShadowNearPrevCombined).xyz, mul(float4(position, 1.0f), ShadowFarPrevCombined).xyz);
 }
 
-// Share of the sun or moon that distant mountains leave at an absolute world position, in one of the maps.
-float FarTerrainLightIn(sampler2D map, float4x4 transform, float3 position, float strength)
+// Share of the sun or moon that distant mountains leave at a position, from its place in one of the maps.
+float FarTerrainLightAt(sampler2D map, float3 mapPos, float strength)
 {
-    float3 mapPos = mul(float4(position, 1.0f), transform).xyz;
     float occluder = tex2Dlod(map, float4(mapPos.xy * float2(0.5f, -0.5f) + 0.5f, 0.0f, 0.0f)).r;
     if (OutsideShadowMap(mapPos))
         return 1.0f;
     return occluder < mapPos.z ? 1.0f - strength : 1.0f;
+}
+
+float FarTerrainLightIn(sampler2D map, float4x4 transform, float3 position, float strength)
+{
+    return FarTerrainLightAt(map, mul(float4(position, 1.0f), transform).xyz, strength);
 }
 
 // Kept apart from GetLightAmount because the AccumCutOff fade must not apply to it.

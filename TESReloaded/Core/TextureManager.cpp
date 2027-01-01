@@ -74,6 +74,9 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 		case TextureRecordType_ValleyMistMapPrev:
 			Texture = ValleyMist::PreviousTexture();
 			break;
+		case TextureRecordType_ValleyMistNoise:
+			Texture = ValleyMist::NoiseTexture();
+			break;
 		case TextureRecordType_OrthoMapBuffer:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 			break;
@@ -327,6 +330,13 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
 						Type = TextureRecordType_FarTerrainShadowMap;
 						strcpy(Filename, WordFarTerrainShadowMap);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistNoise);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistNoise;
+						strcpy(Filename, WordValleyMistNoise);
 					}
 				}
 				// Before WordValleyMistMap, which is a prefix of it.

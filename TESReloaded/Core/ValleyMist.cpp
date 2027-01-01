@@ -21,6 +21,7 @@ static IDirect3DTexture9*	MistTexture		= NULL;
 static IDirect3DSurface9*	MistSurface		= NULL;
 static IDirect3DTexture9*	PrevTexture		= NULL;
 static IDirect3DSurface9*	PrevSurface		= NULL;
+static IDirect3DTexture9*	NoiseTile		= NULL;	// breaks up the density of the mist
 
 static bool				Baked				= false;
 static float			BakedCenter[3];
@@ -35,6 +36,18 @@ static WetNightMemory	Morning;	// whether this morning follows a wet night
 static bool CreateTarget(IDirect3DDevice9* Device, UInt32 Size, D3DFORMAT Format, IDirect3DTexture9** Texture, IDirect3DSurface9** Surface) {
 	return SUCCEEDED(Device->CreateTexture(Size, Size, 1, D3DUSAGE_RENDERTARGET, Format, D3DPOOL_DEFAULT, Texture, NULL)) &&
 		SUCCEEDED((*Texture)->GetSurfaceLevel(0, Surface));
+}
+
+static bool CreateNoise(IDirect3DDevice9* Device) {
+	D3DLOCKED_RECT Rect;
+	if (FAILED(Device->CreateTexture(kNoiseSize, kNoiseSize, 1, 0, D3DFMT_R32F, D3DPOOL_MANAGED, &NoiseTile, NULL))) return false;
+	if (FAILED(NoiseTile->LockRect(0, &Rect, NULL, 0))) return false;
+	const float Cell = (float)kNoiseCells / kNoiseSize;
+	for (int y = 0; y < kNoiseSize; y++) {
+		float* Row = (float*)((BYTE*)Rect.pBits + y * Rect.Pitch);
+		for (int x = 0; x < kNoiseSize; x++) Row[x] = TileNoise((x + 0.5f) * Cell, (y + 0.5f) * Cell);
+	}
+	return SUCCEEDED(NoiseTile->UnlockRect(0));
 }
 
 template <typename T> static void ReleaseAndClear(T*& Resource) {
@@ -54,6 +67,7 @@ static void ReleaseMaps() {
 	ReleaseAndClear(MistTexture);
 	ReleaseAndClear(PrevSurface);
 	ReleaseAndClear(PrevTexture);
+	ReleaseAndClear(NoiseTile);
 }
 
 /// Logs how far the drawn land lies from the real ground of the loaded cells. Reads the map back from the
@@ -198,7 +212,8 @@ namespace ValleyMist {
 			CreateTarget(Device, kMapSize, D3DFMT_A32B32G32R32F, &WorkTexture[0], &WorkSurface[0]) &&
 			CreateTarget(Device, kMapSize, D3DFMT_A32B32G32R32F, &WorkTexture[1], &WorkSurface[1]) &&
 			CreateTarget(Device, kMapSize, D3DFMT_G16R16F, &MistTexture, &MistSurface) &&
-			CreateTarget(Device, kMapSize, D3DFMT_G16R16F, &PrevTexture, &PrevSurface);
+			CreateTarget(Device, kMapSize, D3DFMT_G16R16F, &PrevTexture, &PrevSurface) &&
+			CreateNoise(Device);
 		if (Created) return;
 		Logger::Log("[ValleyMist] map allocation FAILED: there is no mist in valleys");
 		ReleaseMaps();
@@ -210,6 +225,10 @@ namespace ValleyMist {
 
 	IDirect3DTexture9* PreviousTexture() {
 		return PrevTexture;
+	}
+
+	IDirect3DTexture9* NoiseTexture() {
+		return NoiseTile;
 	}
 
 	void ResetMorning() {

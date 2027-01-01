@@ -28,6 +28,10 @@ namespace ValleyMistMath {
 	/// Height that stands for "no land here" in the mist map.
 	static const float kNoLand = -60000.0f;
 
+	/// Side of the repeating noise tile, in noise cells and in texels.
+	static const int kNoiseCells = 32;
+	static const int kNoiseSize = 256;
+
 	/// World coordinate moved to the nearest point of the fixed map grid.
 	inline float SnapToGrid(float World) { return std::floor(World / kTexel + 0.5f) * kTexel; }
 
@@ -43,6 +47,31 @@ namespace ValleyMistMath {
 	/// Mist strength at a distance from the map's centre, given as a share of kRadius.
 	inline float EdgeFade(float DistanceShare) {
 		return std::fmin(std::fmax((1.0f - DistanceShare) / 0.2f, 0.0f), 1.0f);
+	}
+
+	/// Evenly spread number from 0 to 1 for a pair of whole numbers; always the same for the same pair.
+	inline float Hash01(unsigned int A, unsigned int B) {
+		unsigned int Hash = A * 0x9E3779B1u ^ B * 0x85EBCA77u;
+		Hash = (Hash ^ Hash >> 16) * 0x85EBCA6Bu;
+		Hash = (Hash ^ Hash >> 13) * 0xC2B2AE35u;
+		Hash ^= Hash >> 16;
+		return (float)(Hash >> 8) / 16777216.0f;
+	}
+
+	/// Part of the noise that comes from one corner of a cell, at an offset from that corner.
+	inline float CornerNoise(int CellX, int CellY, float X, float Y) {
+		float Angle = 6.2831853f * Hash01((unsigned int)(CellX % kNoiseCells), (unsigned int)(CellY % kNoiseCells));
+		return std::cos(Angle) * X + std::sin(Angle) * Y;
+	}
+
+	/// Gradient noise of about -1 to 1 that repeats every kNoiseCells. X and Y are in cells, from 0 up.
+	inline float TileNoise(float X, float Y) {
+		int CellX = (int)X, CellY = (int)Y;
+		float InX = X - CellX, InY = Y - CellY;
+		float BlendX = InX * InX * (3.0f - 2.0f * InX), BlendY = InY * InY * (3.0f - 2.0f * InY);
+		float Low = CornerNoise(CellX, CellY, InX, InY) * (1.0f - BlendX) + CornerNoise(CellX + 1, CellY, InX - 1.0f, InY) * BlendX;
+		float High = CornerNoise(CellX, CellY + 1, InX, InY - 1.0f) * (1.0f - BlendX) + CornerNoise(CellX + 1, CellY + 1, InX - 1.0f, InY - 1.0f) * BlendX;
+		return (Low * (1.0f - BlendY) + High * BlendY) / 0.7f;
 	}
 
 	/// Hours before sunrise over which the mist builds.
@@ -66,11 +95,7 @@ namespace ValleyMistMath {
 	/// How misty the morning of a day is in a world: none on about one in four, otherwise 0.4 to 1, and 0.9 to
 	/// 1.5 after a wet night. Always the same for the same day and world.
 	inline float DayFactor(int Day, unsigned int World, bool WetNight) {
-		unsigned int Hash = (unsigned int)Day * 0x9E3779B1u ^ World * 0x85EBCA77u;
-		Hash = (Hash ^ Hash >> 16) * 0x85EBCA6Bu;
-		Hash = (Hash ^ Hash >> 13) * 0xC2B2AE35u;
-		Hash ^= Hash >> 16;
-		float Random = (float)(Hash >> 8) / 16777216.0f;
+		float Random = Hash01((unsigned int)Day, World);
 		float Value = Random < 0.25f ? 0.0f : 0.4f + 0.6f * (Random - 0.25f) / 0.75f;
 		return WetNight ? std::fmax(Value, 0.6f) * 1.5f : Value;
 	}
