@@ -154,7 +154,7 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.AnisotropicFilter = GetPrivateProfileIntA("Main", "AnisotropicFilter", 16, Filename);
 	GetPrivateProfileStringA("Main", "FarPlaneDistance", "400000.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.FarPlaneDistance = atof(value);
-	SettingsMain.Main.NearShellEnabled = GetPrivateProfileIntA("Main", "NearShellEnabled", 0, Filename);
+	SettingsMain.Main.NearShellEnabled = (UInt8)std::clamp((int)GetPrivateProfileIntA("Main", "NearShellEnabled", 2, Filename), 0, 2);
 	GetPrivateProfileStringA("Main", "NearShellBoundary", "50.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.NearShellBoundary = atof(value);
 	// Fraction of each screen axis the volumetric-light ray-march covers; clamped
@@ -3079,7 +3079,7 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				if (!strcmp(Setting, "FoV"))
 					SettingsMain.Main.FoV = Value;
 				else if (!strcmp(Setting, "NearShellEnabled"))
-					SettingsMain.Main.NearShellEnabled = Value;
+					SettingsMain.Main.NearShellEnabled = (UInt8)std::clamp((int)Value, 0, 2);
 				else if (!strcmp(Setting, "NearShellBoundary"))
 					SettingsMain.Main.NearShellBoundary = Value;
 				else if (!strcmp(Setting, "WaterReflectionCullMinSize"))

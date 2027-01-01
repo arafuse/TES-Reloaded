@@ -119,7 +119,7 @@ struct SettingsMainStruct {
 		float	OcclusionActorMargin;			///< world units added to an actor's query bound for its movement while results are a frame late
 		float	FarPlaneDistance;
 		float	FoV;
-		bool	NearShellEnabled;
+		UInt8	NearShellEnabled;				///< 0 never, 1 always, 2 only while the near distance is below RenderManager's NearShellAutoDistance
 		float	NearShellBoundary;
 		float	VolumetricLightResolution;
 		// Runs the post chain as a 3-buffer rotation instead of copying through the render target

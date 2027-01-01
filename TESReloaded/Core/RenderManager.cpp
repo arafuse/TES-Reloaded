@@ -7,6 +7,9 @@
 #endif
 #define RESZ_CODE 0x7FA05000
 
+/// Near distance (game units) below which NearShellEnabled = 2 turns the near shell on.
+static const float NearShellAutoDistance = 10.0f;
+
 RenderManager::ScenePass	RenderManager::CurrentPass		= RenderManager::PassFull;
 bool						RenderManager::ShellActive		= false;
 float						RenderManager::ShellBoundary	= 0.0f;
@@ -46,7 +49,8 @@ void RenderManager::UpdateNearShell() {
 	RealFar = Camera->Frustum.Far;
 	ShellBoundary = TheSettingManager->SettingsMain.Main.NearShellBoundary;
 
-	if (!TheSettingManager->SettingsMain.Main.NearShellEnabled) return;
+	const UInt8 Mode = TheSettingManager->SettingsMain.Main.NearShellEnabled;
+	if (Mode == 0 || (Mode == 2 && RealNear >= NearShellAutoDistance)) return;
 
 	ShellActive = RealNear > 0.0f && RealNear < ShellBoundary && ShellBoundary < RealFar;
 
