@@ -30,6 +30,9 @@ rules, so change both sides together.
 - **Cost, measured on a synthetic scene at 3072x1728:** the march took ~0.84 ms inside the mist, about half of it the
   procedural noise of VolumetricLight, so the mist reads a repeating noise tile made on the CPU instead (~0.45 ms).
   Cheaper sine maths, leaving the march early, and skipping shadow lookups past the maps' reach saved nothing.
+  In game, both passes together: 0.42-0.49 ms at normal game speed with the maps settled. Blending shadow and mist maps
+  cost about 1.5 times as much on the synthetic scene; 0.94 ms was seen right after a load and 1.40 ms at timescale 300,
+  which blending explains only in part.
 - **fxc trap:** shadow-map positions run along the ray (start + step * distance) only for the CURRENT maps. With the
   previous maps done the same way, or with `/Od`, the June 2010 fxc compiles a wrong picture without any warning. Check
   changes to the march against a picture calculated on the CPU, not only against the old shader.
