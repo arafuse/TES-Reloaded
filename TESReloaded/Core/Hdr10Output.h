@@ -5,5 +5,6 @@
 /// is injected (SKIF); leaves the swapchain SDR on failure.
 HRESULT CreateDeviceWithHdr10(IDirect3D9* D3DInterface, UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DDevice9** ppReturnedDeviceInterface);
 
-/// Hooks NiDX9Renderer::PresentScene so every presented frame is re-encoded from SDR to HDR10.
+/// Hooks NiDX9Renderer::PresentScene and the movie player's own presents so every presented frame is
+/// re-encoded from SDR to HDR10. Frames that show a video skip the gamut expansion.
 void CreateHdr10OutputHook();

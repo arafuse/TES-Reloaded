@@ -4,6 +4,28 @@ namespace {
 
 	const UInt32 kPresentScene = 0x00769340;	// NiDX9Renderer::PresentScene: presents every display target
 
+	// Full-screen movies and still images run in loops of their own and call IDirect3DDevice9::Present
+	// directly, so they never reach PresentScene.
+	const UInt32 kMoviePresent = 0x004107B5;
+	const UInt32 kMoviePresentReturn = 0x004107C8;
+	const UInt32 kStillImagePresent = 0x004109DB;
+	const UInt32 kStillImagePresentReturn = 0x004109EB;
+	const UInt32 kCurrentMovie = 0x00B33428;	// EngineMovie*, NULL when no movie is open
+
+	/// The engine's movie player record.
+	struct EngineMovie {
+		enum MovieState : UInt32 {
+			kState_Closed			= 0,
+			kState_FullScreen		= 1,	///< plays in its own loop
+			kState_MenuBackground	= 2,	///< drawn under the menus of a normal frame
+		};
+
+		void*		Bink;
+		UInt32		Unk04[7];
+		MovieState	State;
+	};
+	static_assert(offsetof(EngineMovie, State) == 0x20, "EngineMovie layout");
+
 	/// VkColorSpaceKHR values from vulkan_core.h; DXVK takes them by value.
 	enum VkColorSpace : INT32 {
 		kVkColorSpaceSrgbNonlinear		= 0,
@@ -224,7 +246,15 @@ namespace {
 
 	}
 
-	void SetEncodeConstants(IDirect3DDevice9* Device) {
+	/// Returns whether the engine draws a movie behind the menus of the current frame.
+	bool IsMenuMovieShown() {
+
+		const EngineMovie* Movie = *(EngineMovie**)kCurrentMovie;
+		return Movie && Movie->Bink && Movie->State == EngineMovie::kState_MenuBackground;
+
+	}
+
+	void SetEncodeConstants(IDirect3DDevice9* Device, bool ExpandGamut) {
 
 		const SettingsMainStruct::HDR10Struct& Settings = TheSettingManager->SettingsMain.HDR10;
 		const float PaperWhite = max(Settings.PaperWhite, 1.0f);
@@ -232,7 +262,7 @@ namespace {
 		Peak = max(Peak, PaperWhite);
 		const float HighlightStart = min(max(Settings.HighlightStart, 0.0f), 0.99f);
 		const float Gamma = max(Settings.Gamma, 0.1f);
-		const float GamutExpansion = min(max(Settings.GamutExpansion, 0.0f), 1.0f);
+		const float GamutExpansion = ExpandGamut ? min(max(Settings.GamutExpansion, 0.0f), 1.0f) : 0.0f;
 
 		const float Constants[8] = {
 			PaperWhite / 10000.0f, Peak / PaperWhite - 1.0f, HighlightStart, Gamma,
@@ -242,7 +272,7 @@ namespace {
 
 	}
 
-	void DrawEncodePass(IDirect3DDevice9* Device, IDirect3DSurface9* BackBuffer) {
+	void DrawEncodePass(IDirect3DDevice9* Device, IDirect3DSurface9* BackBuffer, bool ExpandGamut) {
 
 		Device->SetRenderTarget(0, BackBuffer);
 		for (DWORD i = 1; i < 4; i++) Device->SetRenderTarget(i, NULL);
@@ -268,7 +298,7 @@ namespace {
 		Device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
 		Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
 		Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-		SetEncodeConstants(Device);
+		SetEncodeConstants(Device, ExpandGamut);
 		Device->SetStreamSource(0, Quad, 0, sizeof(QuadVertex));
 		Device->SetFVF(kQuadFVF);
 		Device->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
@@ -277,7 +307,8 @@ namespace {
 
 	/// Copies the finished SDR frame and draws it back over the back buffer PQ-encoded. The whole
 	/// device state and the bound targets are restored, so the engine's render-state cache stays true.
-	void EncodeFrame() {
+	/// ExpandGamut is false for video, whose colours are finished BT.709.
+	void EncodeFrame(bool ExpandGamut) {
 
 		IDirect3DDevice9* Device = TheRenderManager ? TheRenderManager->device : NULL;
 		if (!Device) return;
@@ -308,7 +339,7 @@ namespace {
 		Device->GetDepthStencilSurface(&PreviousDepth);
 
 		const bool InOwnScene = SUCCEEDED(Device->BeginScene());
-		DrawEncodePass(Device, BackBuffer);
+		DrawEncodePass(Device, BackBuffer, ExpandGamut);
 		if (InOwnScene) Device->EndScene();
 
 		// Targets first: SetRenderTarget resets the viewport, which the state block restores.
@@ -326,8 +357,16 @@ namespace {
 
 	bool __fastcall TrackPresentScene(void* This, void* Edx) {
 
-		if (HdrActive) EncodeFrame();
+		if (HdrActive) EncodeFrame(!IsMenuMovieShown());
 		return PresentScene(This, Edx);
+
+	}
+
+	/// Replaces the engine's direct Present of a full-screen movie frame or still image.
+	void __cdecl PresentMovieFrame() {
+
+		if (HdrActive) EncodeFrame(false);
+		TheRenderManager->device->Present(NULL, NULL, NULL, NULL);
 
 	}
 
@@ -367,5 +406,10 @@ void CreateHdr10OutputHook() {
 	DetourUpdateThread(GetCurrentThread());
 	DetourAttach(&(PVOID&)PresentScene, &TrackPresentScene);
 	DetourTransactionCommit();
+
+	WriteRelCall(kMoviePresent, (UInt32)PresentMovieFrame);
+	WriteRelJump(kMoviePresent + 5, kMoviePresentReturn);
+	WriteRelCall(kStillImagePresent, (UInt32)PresentMovieFrame);
+	WriteRelJump(kStillImagePresent + 5, kStillImagePresentReturn);
 
 }
