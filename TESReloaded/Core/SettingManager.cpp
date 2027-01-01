@@ -1478,7 +1478,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Point.AlphaEnabled = GetPrivateProfileIntA("Point", "AlphaEnabled", 1, Filename);
 	SettingsShadows.Point.TorchesCastShadows = GetPrivateProfileIntA("Point", "TorchesCastShadows", 1, Filename);
 	SettingsShadows.Point.ShadowCubeMapSize = GetPrivateProfileIntA("Point", "ShadowCubeMapSize", 512, Filename);
-	SettingsShadows.Point.LightCount = std::clamp((int)GetPrivateProfileIntA("Point", "LightCount", 4, Filename), 1, PointShadowLightMax);
+	SettingsShadows.Point.LightCountInt = std::clamp((int)GetPrivateProfileIntA("Point", "LightCountInt", 8, Filename), 1, PointShadowLightMax);
+	SettingsShadows.Point.LightCountExt = std::clamp((int)GetPrivateProfileIntA("Point", "LightCountExt", 4, Filename), 1, PointShadowLightMax);
 	GetPrivateProfileStringA("Point", "LightRadiusMin", "64.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.LightRadiusMin = atof(value);
 	GetPrivateProfileStringA("Point", "LightRadiusMax", "8192.0", value, SettingStringBuffer, Filename);
@@ -1915,7 +1916,8 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Point", "UsePostProcessing", ToString(Point->UsePostProcessing).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "AlphaEnabled", ToString(Point->AlphaEnabled).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "TorchesCastShadows", ToString(Point->TorchesCastShadows).c_str(), Filename);
-			WritePrivateProfileStringA("Point", "LightCount", ToString(Point->LightCount).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightCountInt", ToString(Point->LightCountInt).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightCountExt", ToString(Point->LightCountExt).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "LightRadiusMin", ToString(Point->LightRadiusMin).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "LightRadiusMax", ToString(Point->LightRadiusMax).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "MaxDistance", ToString(Point->MaxDistance).c_str(), Filename);
@@ -2738,7 +2740,8 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["UsePostProcessing"] = Point->UsePostProcessing;
 				Settings["AlphaEnabled"] = Point->AlphaEnabled;
 				Settings["TorchesCastShadows"] = Point->TorchesCastShadows;
-				Settings["LightCount"] = Point->LightCount;
+				Settings["LightCountInt"] = Point->LightCountInt;
+				Settings["LightCountExt"] = Point->LightCountExt;
 				Settings["LightRadiusMin"] = Point->LightRadiusMin;
 				Settings["LightRadiusMax"] = Point->LightRadiusMax;
 				Settings["MaxDistance"] = Point->MaxDistance;
@@ -3776,8 +3779,10 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					Point->AlphaEnabled = Value;
 				else if (!strcmp(Setting, "TorchesCastShadows"))
 					Point->TorchesCastShadows = Value;
-				else if (!strcmp(Setting, "LightCount"))
-					Point->LightCount = std::clamp((int)Value, 1, PointShadowLightMax);
+				else if (!strcmp(Setting, "LightCountInt"))
+					Point->LightCountInt = std::clamp((int)Value, 1, PointShadowLightMax);
+				else if (!strcmp(Setting, "LightCountExt"))
+					Point->LightCountExt = std::clamp((int)Value, 1, PointShadowLightMax);
 				else if (!strcmp(Setting, "LightRadiusMin"))
 					Point->LightRadiusMin = Value;
 				else if (!strcmp(Setting, "LightRadiusMax"))

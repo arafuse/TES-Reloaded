@@ -1932,8 +1932,8 @@ void ShadowManager::RenderExteriorShadows() {
 
 // ---------------------------------------------------------------------------------------------
 // Point-light shadows (unified interior/exterior). Up to PointLightMax lights each own a shadow
-// cube map, baked camera-relative and cached until the slot is dirtied. Nothing here is gated on
-// worldspace: interiors and exteriors run the identical path.
+// cube map, baked camera-relative and cached until the slot is dirtied. Interiors and exteriors run
+// the identical path, apart from the light count and which ref list is walked.
 // ---------------------------------------------------------------------------------------------
 
 void ShadowManager::CollectSceneLights() {
@@ -2039,7 +2039,7 @@ void ShadowManager::SelectPointLights() {
 	SettingsShadowStruct::PointStruct* Settings = &TheSettingManager->SettingsShadows.Point;
 	SettingsMainStruct::EquipmentModeStruct* EquipmentModeSettings = &TheSettingManager->SettingsMain.EquipmentMode;
 	bool TorchOnBeltEnabled = EquipmentModeSettings->Enabled && EquipmentModeSettings->TorchKey != 255;
-	int MaxSlots = Settings->LightCount;
+	int MaxSlots = Player->GetWorldSpace() ? Settings->LightCountExt : Settings->LightCountInt;
 	if (MaxSlots > PointLightMax) MaxSlots = PointLightMax;
 	while (MaxSlots > 1 && !ShadowCubeMapTexture[MaxSlots - 1]) MaxSlots--;
 	if (MaxSlots < 1) MaxSlots = 1;
@@ -2329,8 +2329,8 @@ void ShadowManager::ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Check
 	}
 }
 
-// The ONLY place the point path distinguishes interiors from exteriors: which ref list to walk.
-// Everything downstream (classification, baking, applying) is identical.
+// Interiors and exteriors differ here only in which ref list to walk. Everything downstream
+// (classification, baking, applying) is identical.
 void ShadowManager::BuildPointGeoLists(UInt64* Checksums) {
 	ClearCubeMapNodeLists();
 	if (Player->GetWorldSpace()) {

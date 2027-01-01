@@ -17,7 +17,7 @@ public:
 		MapSkin     = 3,
 	};
 	// Compile-time cap on simultaneous shadow-casting point lights.
-	// [Point] LightCount can lower the active count at runtime but never exceed this.
+	// [Point] LightCountInt and LightCountExt can lower the active count at runtime but never exceed this.
 	static const int PointLightMax = PointShadowLightMax;
 	enum PlaneEnum {
 		PlaneNear	= 0,

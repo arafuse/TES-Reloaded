@@ -420,7 +420,7 @@ struct SettingsShadowStruct {
 	};
 
 	// Unified point-light shadow settings: one section governing both interiors and exteriors
-	// (the point system behaves identically in both — no weather tiers, no per-location profiles).
+	// (the point system behaves identically in both apart from the light count — no weather tiers).
 	struct PointStruct {
 		FormsStruct			Forms;
 		bool				Enabled;
@@ -428,7 +428,8 @@ struct SettingsShadowStruct {
 		bool				AlphaEnabled;
 		bool				TorchesCastShadows;
 		int					ShadowCubeMapSize;
-		int					LightCount;			// active cube-map lights, clamped 1..PointShadowLightMax
+		int					LightCountInt;		// active cube-map lights in interiors, clamped 1..PointShadowLightMax
+		int					LightCountExt;		// active cube-map lights in exteriors, clamped 1..PointShadowLightMax
 		float				LightRadiusMin;		// candidate light radius bounds (NiPointLight::Spec.r)
 		float				LightRadiusMax;
 		float				MaxDistance;		// max light distance from player to cast shadows
