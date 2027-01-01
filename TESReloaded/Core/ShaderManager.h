@@ -260,7 +260,7 @@ struct ShaderConstants {
 		//w = Base Distance
 
 		D3DXVECTOR4 data3;
-		//x = UNUSED
+		//x = Light shaft strength (0 where the sky has no sun or moon)
 		//y = Accum cutoff
 		//z = Blur
 		//w = Accum height Cutoff
@@ -751,6 +751,6 @@ private:
 	static void UpdateSharpening(ShaderConstants& ShaderConst);
 	static void UpdateVolumetricFog(ShaderConstants& ShaderConst, float weatherPercent);
 	static void UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, const JitterPattern jitterPattern[2]);
-	static void UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent);
+	static void UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate);
 	static void UpdateSpecular(ShaderConstants& ShaderConst);
 };

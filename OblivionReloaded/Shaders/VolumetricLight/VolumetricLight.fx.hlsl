@@ -40,7 +40,7 @@ float4 TESR_VolumetricLightData2;
 //w = Base Distance
 
 float4 TESR_VolumetricLightData3;
-//x = Unused
+//x = Light shaft strength (0 where the sky has no sun or moon)
 //y = Accum cutoff
 //z = Blur
 //w = Accum height Cutoff
@@ -484,7 +484,7 @@ float4 VolumetricLight(VSOUT IN) : COLOR0
     // Loop-invariant for the ray; inside the loop only the distance falloff that
     // shadowedScatter is multiplied by varies.
     float lightDotView = dot(rayDirection, TESR_ShadowLightDir.xyz);
-    float3 lightColor = accumLightColor * TESR_ShadowLightDir.w;
+    float3 lightColor = accumLightColor * (TESR_ShadowLightDir.w * TESR_VolumetricLightData3.x);
     float scatterCeiling = isSky ? 1.0f : 0.5f;
     float3 shadowedScatter = ComputeScatteringClamped(lightDotView, 0.0f, 0.5f).xxx * lightColor;
 

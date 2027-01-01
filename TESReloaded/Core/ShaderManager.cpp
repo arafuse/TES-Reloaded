@@ -2535,11 +2535,23 @@ void ShaderManager::UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, co
 	}
 }
 
-void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent) {
+void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate) {
 	SettingsVolumetricLightStruct currentResolved = TheSettingManager->ResolveSettingsVolumetricLight(currentWeather);
 	SettingsVolumetricLightStruct previousResolved = previousWeather ? TheSettingManager->ResolveSettingsVolumetricLight(previousWeather) : currentResolved;
 	SettingsVolumetricLightStruct* currentSettings = &currentResolved;
 	SettingsVolumetricLightStruct* previousSettings = &previousResolved;
+
+	bool hasSun = true, hasMoon = true;
+#if defined(OBLIVION)
+	if (currentClimate) {
+		hasSun = VolumetricLightWeatherMath::HasSun(currentClimate->sun.ddsPath.m_data);
+		hasMoon = VolumetricLightWeatherMath::HasMasser(currentClimate->phaseLength);
+	}
+#endif
+	if (!hasSun) {
+		currentResolved.sunScatterR = currentResolved.sunScatterG = currentResolved.sunScatterB = 0.0f;
+		previousResolved.sunScatterR = previousResolved.sunScatterG = previousResolved.sunScatterB = 0.0f;
+	}
 
 	ShaderConstants::VolumetricLightStruct currentValues;
 	ShaderConstants::VolumetricLightStruct previousValues;
@@ -2606,19 +2618,17 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	}
 
 	if (dayPercent < 1.0f) {
-		float phaseModifier = 1;
-		if (ShaderConst.MoonPhaseCoeff == 0.0f) {
-			phaseModifier = 0;
-		}
+		float phaseModifier = VolumetricLightWeatherMath::NightMistFactor(hasMoon, ShaderConst.MoonPhaseCoeff);
+		float moonGlow = hasMoon ? 0.3f * phaseModifier : 0.0f;
 		currentValues.data1.x = std::lerp(currentSettings->accumNightR * phaseModifier, currentValues.data1.x, dayPercent);
 		currentValues.data1.y = std::lerp(currentSettings->accumNightG * phaseModifier, currentValues.data1.y, dayPercent);
 		currentValues.data1.z = std::lerp(currentSettings->accumNightB * phaseModifier, currentValues.data1.z, dayPercent);
 		currentValues.data2.x = std::lerp(currentSettings->baseNightR, currentValues.data2.x, dayPercent);
 		currentValues.data2.y = std::lerp(currentSettings->baseNightG, currentValues.data2.y, dayPercent);
 		currentValues.data2.z = std::lerp(currentSettings->baseNightB, currentValues.data2.z, dayPercent);
-		currentValues.data6.x = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterR, dayPercent);
-		currentValues.data6.y = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterG, dayPercent);
-		currentValues.data6.z = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterB, dayPercent);
+		currentValues.data6.x = std::lerp(moonGlow, currentSettings->sunScatterR, dayPercent);
+		currentValues.data6.y = std::lerp(moonGlow, currentSettings->sunScatterG, dayPercent);
+		currentValues.data6.z = std::lerp(moonGlow, currentSettings->sunScatterB, dayPercent);
 
 		previousValues.data1.x = std::lerp(previousSettings->accumNightR * phaseModifier, previousValues.data1.x, dayPercent);
 		previousValues.data1.y = std::lerp(previousSettings->accumNightG * phaseModifier, previousValues.data1.y, dayPercent);
@@ -2626,14 +2636,19 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 		previousValues.data2.x = std::lerp(previousSettings->baseNightR, previousValues.data2.x, dayPercent);
 		previousValues.data2.y = std::lerp(previousSettings->baseNightG, previousValues.data2.y, dayPercent);
 		previousValues.data2.z = std::lerp(previousSettings->baseNightB, previousValues.data2.z, dayPercent);
-		previousValues.data6.x = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterR, dayPercent);
-		previousValues.data6.y = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterG, dayPercent);
-		previousValues.data6.z = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterB, dayPercent);
+		previousValues.data6.x = std::lerp(moonGlow, previousSettings->sunScatterR, dayPercent);
+		previousValues.data6.y = std::lerp(moonGlow, previousSettings->sunScatterG, dayPercent);
+		previousValues.data6.z = std::lerp(moonGlow, previousSettings->sunScatterB, dayPercent);
 	}
 
 	ShaderConst.VolumetricLight.data1.x = std::lerp(previousValues.data1.x * TheShaderManager->previousModifier, currentValues.data1.x * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.y = std::lerp(previousValues.data1.y * TheShaderManager->previousModifier, currentValues.data1.y * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data1.z = std::lerp(previousValues.data1.z * TheShaderManager->previousModifier, currentValues.data1.z * TheShaderManager->currentModifier, weatherPercent);
+	// Without a sun or moon only the mist uses this colour, so it should not dim at dawn and dusk.
+	float mistCompensation = VolumetricLightWeatherMath::MistCompensation(hasSun, hasMoon, ShaderConst.ShadowMap.ShadowLightDir.w);
+	ShaderConst.VolumetricLight.data1.x *= mistCompensation;
+	ShaderConst.VolumetricLight.data1.y *= mistCompensation;
+	ShaderConst.VolumetricLight.data1.z *= mistCompensation;
 	ShaderConst.VolumetricLight.data1.w = std::lerp(TheShaderManager->previousAccumDistance, TheShaderManager->currentAccumDistance, weatherPercent);
 
 	ShaderConst.VolumetricLight.data2.x = std::lerp(previousValues.data2.x * TheShaderManager->previousModifier, currentValues.data2.x * TheShaderManager->currentModifier, weatherPercent);
@@ -2641,6 +2656,7 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data2.z = std::lerp(previousValues.data2.z * TheShaderManager->previousModifier, currentValues.data2.z * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data2.w = std::lerp(previousSettings->baseDistance, currentSettings->baseDistance, weatherPercent);
 
+	ShaderConst.VolumetricLight.data3.x = VolumetricLightWeatherMath::ShaftFactor(hasSun, hasMoon, dayPercent);
 	ShaderConst.VolumetricLight.data3.y = std::lerp(previousSettings->accumCutOff, currentSettings->accumCutOff, weatherPercent);
 	ShaderConst.VolumetricLight.data3.z = std::lerp(previousSettings->blurDistance * (1.0f/TheShaderManager->previousModifier), currentSettings->blurDistance * (1.0f/TheShaderManager->currentModifier), weatherPercent);
 	ShaderConst.VolumetricLight.data3.w = std::lerp(TheShaderManager->previousFogHeight, TheShaderManager->currentFogHeight, weatherPercent);
@@ -2771,7 +2787,7 @@ void ShaderManager::UpdateConstants() {
 	UpdateTAA(ShaderConst, jitterIndex, jitterPattern);
 
 	if (TheSettingManager->SettingsMain.Effects.VolumetricLight)
-		UpdateVolumetricLight(ShaderConst, currentWeather, previousWeather, weatherPercent, dayPercent);
+		UpdateVolumetricLight(ShaderConst, currentWeather, previousWeather, weatherPercent, dayPercent, currentClimate);
 
 	UpdateSpecular(ShaderConst);
 }
