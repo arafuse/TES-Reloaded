@@ -27,6 +27,12 @@ rules, so change both sides together.
   are too dark for mist that hides the scene: it looks like smoke.
 - **Noise pattern:** uses VolumetricLight's wind, and a new wind moves the whole pattern at once, so its amount follows
   `TESR_VolumetricLightData4.y`, which is 0 at the moment of the switch.
+- **Cost, measured on a synthetic scene at 3072x1728:** the march took ~0.84 ms inside the mist, about half of it the
+  procedural noise of VolumetricLight, so the mist reads a repeating noise tile made on the CPU instead (~0.45 ms).
+  Cheaper sine maths, leaving the march early, and skipping shadow lookups past the maps' reach saved nothing.
+- **fxc trap:** shadow-map positions run along the ray (start + step * distance) only for the CURRENT maps. With the
+  previous maps done the same way, or with `/Od`, the June 2010 fxc compiles a wrong picture without any warning. Check
+  changes to the march against a picture calculated on the CPU, not only against the old shader.
 - **Cost when absent:** none; the map is not drawn and the effect does not run at strength 0.
 - `VolumetricCommon.hlsl` holds the shadow lookups, noise and position helpers shared with `VolumetricLight.fx`; the
   including effect must declare the uniforms and samplers first.
