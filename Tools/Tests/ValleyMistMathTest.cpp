@@ -39,11 +39,63 @@ static void MistFadesAtTheMapEdge() {
 	CHECK(EdgeFade(1.0f) == 0.0f && EdgeFade(2.0f) == 0.0f);
 }
 
+/// Mist builds in the two hours before sunrise and is gone an hour after it.
+static void MistBelongsToSunrise() {
+	CHECK(TimeFactor(4.0f, 6.0f, 8.0f) == 0.0f && TimeFactor(6.0f, 6.0f, 8.0f) == 1.0f);
+	CHECK(TimeFactor(7.0f, 6.0f, 8.0f) == 1.0f && TimeFactor(9.0f, 6.0f, 8.0f) == 0.0f);
+	CHECK(TimeFactor(5.0f, 6.0f, 8.0f) > 0.0f && TimeFactor(8.0f, 6.0f, 8.0f) > 0.0f);
+	CHECK(TimeFactor(0.0f, 6.0f, 8.0f) == 0.0f && TimeFactor(23.9f, 6.0f, 8.0f) == 0.0f);
+	CHECK(TimeFactor(6.0f, 6.0f, 6.0f) == 1.0f);									// sunrise without length
+	CHECK(std::isfinite(TimeFactor(0.0f, 1.0f, 1.0f)));
+}
+
+static void WindAndWeatherClearTheMist() {
+	CHECK(WindFactor(0.0f) == 1.0f && WindFactor(0.3f) == 1.0f && WindFactor(0.7f) == 0.0f && WindFactor(1.0f) == 0.0f);
+	CHECK(WindFactor(0.5f) > 0.0f && WindFactor(0.5f) < 1.0f);
+	CHECK(WeatherFactor("Clear") == 1.0f && WeatherFactor("Cloudy") == 1.0f && WeatherFactor("Fog") == 1.0f);
+	CHECK(WeatherFactor("Overcast") == 0.0f && WeatherFactor("Rain") == 0.0f && WeatherFactor("Snow") == 0.0f);
+	CHECK(WeatherFactor("Thunderstorm") == 0.0f && WeatherFactor("Default") == 0.0f);
+}
+
+/// Some mornings have no mist and the others differ, but the same morning is always the same.
+static void EveryDayHasItsOwnMist() {
+	const int Days = 4000;
+	int Clear = 0, SameInOtherWorld = 0;
+	for (int Day = 0; Day < Days; Day++) {
+		float Value = DayFactor(Day, 0x3C, false);
+		if (Value == 0.0f) Clear++;
+		else CHECK(Value >= 0.4f && Value <= 1.0f);
+		CHECK(Value == DayFactor(Day, 0x3C, false));
+		if (Value == DayFactor(Day, 0x3D, false) && Value > 0.0f) SameInOtherWorld++;
+		float Wet = DayFactor(Day, 0x3C, true);
+		CHECK(Wet > 0.899f && Wet < 1.501f && Wet >= Value);
+	}
+	CHECK(Clear > Days * 22 / 100 && Clear < Days * 28 / 100);
+	CHECK(SameInOtherWorld < Days / 100);
+}
+
+/// Rain that starts on a misty morning must not thicken the mist before it has cleared it.
+static void WetNightHoldsThroughTheMorning() {
+	WetNightMemory Night;
+	CHECK(!Night.Update(5, 0.0f, 1.0f, false));		// before the mist builds
+	CHECK(!Night.Update(5, 1.0f, 1.0f, true));		// rain begins: the mist is still there
+	CHECK(!Night.Update(5, 1.0f, 0.5f, true));
+	CHECK(Night.Update(5, 1.0f, 0.0f, true));		// no mist left
+	CHECK(Night.Update(5, 1.0f, 0.5f, true));		// it clears up again
+	CHECK(!Night.Update(6, 1.0f, 1.0f, false));		// waited into the next morning
+	WetNightMemory Loaded;
+	CHECK(Loaded.Update(0, 1.0f, 1.0f, true));		// loaded in the middle of the morning, on the first day
+}
+
 int main() {
 	GridIsFixed();
 	MistFillsValleys();
 	DensityThickensDownwards();
 	MistFadesAtTheMapEdge();
+	MistBelongsToSunrise();
+	WindAndWeatherClearTheMist();
+	EveryDayHasItsOwnMist();
+	WetNightHoldsThroughTheMorning();
 	if (Failures) { std::printf("ValleyMistMathTest: %d failure(s)\n", Failures); return 1; }
 	std::printf("ValleyMistMathTest: all passed\n");
 	return 0;

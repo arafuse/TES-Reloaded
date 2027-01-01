@@ -172,6 +172,8 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, (float)atof(value));
 	GetPrivateProfileStringA("Main", "VolumetricLightRainGlow", "1.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.VolumetricLightRainGlow = std::clamp((float)atof(value), 0.0f, 2.0f);
+	GetPrivateProfileStringA("Main", "VolumetricLightDawnMist", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightDawnMist = std::clamp((float)atof(value), 0.0f, 2.0f);
 	GetPrivateProfileStringA("Main", "ScreenshotPath", "\\Screenshots", value, SettingStringBuffer, Filename);
 	if (value[0] == '\\') {
 		strcpy(SettingsMain.Main.ScreenshotPath, CurrentPath);
@@ -1600,6 +1602,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "VolumetricLightResolution", ToString(SettingsMain.Main.VolumetricLightResolution).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightFadeTime", ToString(SettingsMain.Main.VolumetricLightFadeTime).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightRainGlow", ToString(SettingsMain.Main.VolumetricLightRainGlow).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightDawnMist", ToString(SettingsMain.Main.VolumetricLightDawnMist).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumNew", ToString(SettingsMain.Main.MoonPhaseLumNew).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumQtr", ToString(SettingsMain.Main.MoonPhaseLumQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
@@ -2393,6 +2396,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["VolumetricLightResolution"] = SettingsMain.Main.VolumetricLightResolution;
 				Settings["VolumetricLightFadeTime"] = SettingsMain.Main.VolumetricLightFadeTime;
 				Settings["VolumetricLightRainGlow"] = SettingsMain.Main.VolumetricLightRainGlow;
+				Settings["VolumetricLightDawnMist"] = SettingsMain.Main.VolumetricLightDawnMist;
 				Settings["ScreenshotKey"] = SettingsMain.Main.ScreenshotKey;
 				Settings["FPSOverlay"] = SettingsMain.Main.FPSOverlay;
 				Settings["DirectionalLightOverride"] = SettingsMain.Main.DirectionalLightOverride;
@@ -3082,6 +3086,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, Value);
 				else if (!strcmp(Setting, "VolumetricLightRainGlow"))
 					SettingsMain.Main.VolumetricLightRainGlow = std::clamp(Value, 0.0f, 2.0f);
+				else if (!strcmp(Setting, "VolumetricLightDawnMist"))
+					SettingsMain.Main.VolumetricLightDawnMist = std::clamp(Value, 0.0f, 2.0f);
 				else if (!strcmp(Setting, "ScreenshotKey"))
 					SettingsMain.Main.ScreenshotKey = Value;
 				else if (!strcmp(Setting, "FPSOverlay"))

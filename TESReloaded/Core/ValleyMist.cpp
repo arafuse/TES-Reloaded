@@ -3,6 +3,8 @@
 #include "FarTerrainShadowMath.h"
 #include "DistantLand.h"
 #include "StateTransition.h"
+#include "RainMemory.h"
+#include "VolumetricLightWeatherMath.h"
 
 using namespace ValleyMistMath;
 using FarTerrainShadowMath::RedrawKind;
@@ -144,9 +146,45 @@ static void AdvanceBlend(float FadeTime) {
 	else if (Delta > 0.0) BlendProgress = min(1.0f, BlendProgress + (float)(Delta / (1000.0 * FadeTime)));
 }
 
-/// Strength the mist should have now, before easing.
-static float TargetStrength() {
-	return TheSettingManager->SettingsMain.Develop.ValleyMistDebug >= 2 ? 1.0f : 0.0f;
+/// The outermost world that holds World, so that a walled city has the same morning as the land around it.
+static TESWorldSpace* TopmostWorld(TESWorldSpace* World) {
+	// The limit is for plugins that link worlds in a circle.
+	for (int i = 0; i < 8 && World->parentWorldspace; i++) World = World->parentWorldspace;
+	return World;
+}
+
+/// Strength the mist should have now in an exterior, before easing. Hour is the game hour of the day,
+/// WindSpeed 0 to 1.
+static float TargetStrength(TESWorldSpace* World, float Hour, float WindSpeed, double NowMs) {
+	const SettingsMainStruct& Settings = TheSettingManager->SettingsMain;
+	if (Settings.Develop.ValleyMistDebug >= 2) return 1.0f;
+
+	Sky* WorldSky = Tes->sky;
+	TESClimate* Climate = WorldSky->firstClimate;
+	if (!Climate || !WorldSky->firstWeather) return 0.0f;
+
+	float SunriseBegin = Climate->sunriseBegin / 6.0f;
+	float Time = TimeFactor(Hour, SunriseBegin, Climate->sunriseEnd / 6.0f);
+	if (Time <= 0.0f && !Settings.Develop.ValleyMistDebug) return 0.0f;
+
+	int Day = TimeGlobals::GetGameDaysPassed();
+	float Weather = WeatherFactor(TheSettingManager->MatchBasicWeather(WorldSky->firstWeather));
+	if (WorldSky->secondWeather)
+		Weather = std::lerp(WeatherFactor(TheSettingManager->MatchBasicWeather(WorldSky->secondWeather)), Weather, WorldSky->weatherPercent);
+	static WetNightMemory Night;
+	bool WetNight = Night.Update(Day, Time, Weather, TheRainMemory().RainedSince(Day * 24.0 + SunriseBegin - kBuildHours - 12.0));
+	float DayValue = DayFactor(Day, TopmostWorld(World)->refID, WetNight);
+	float Wind = WindFactor(WindSpeed);
+	float Sun = VolumetricLightWeatherMath::HasSun(Climate->sun.ddsPath.m_data) ? 1.0f : 0.0f;
+	float Strength = Time * DayValue * Weather * Wind * Sun * Settings.Main.VolumetricLightDawnMist;
+
+	static double LastLogMs = 0.0;
+	if (Settings.Develop.ValleyMistDebug && NowMs - LastLogMs >= 1000.0) {
+		LastLogMs = NowMs;
+		Logger::Log("[ValleyMist] day %d, hour %.2f: time %.2f, day %.2f%s, weather %.2f, wind %.2f, sun %.0f, strength %.2f",
+			Day, Hour, Time, DayValue, WetNight ? " (wet night)" : "", Weather, Wind, Sun, Strength);
+	}
+	return Strength;
 }
 
 namespace ValleyMist {
@@ -190,7 +228,7 @@ namespace ValleyMist {
 		const D3DXVECTOR4& Shade = ShaderConst.fogColor;
 		const D3DXVECTOR4& Sun = ShaderConst.sunColor;
 		float Horizon = FarTerrainShadowMath::HorizonFade(ShaderConst.ShadowMap.ShadowLightDir.z);
-		float Values[7] = { World && !MapFailed ? TargetStrength() : 0.0f,
+		float Values[7] = { World && !MapFailed ? TargetStrength(World, ShaderConst.GameTime.y, ShaderConst.currentwindSpeed, NowMs) : 0.0f,
 			Shade.x, Shade.y, Shade.z, Sun.x * Horizon, Sun.y * Horizon, Sun.z * Horizon };
 		Transition.Advance(Values, Seconds, TheSettingManager->SettingsMain.Main.VolumetricLightFadeTime);
 

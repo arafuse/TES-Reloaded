@@ -126,6 +126,7 @@ struct SettingsMainStruct {
 		float	VolumetricLightResolution;
 		float	VolumetricLightFadeTime;		///< seconds the haze and light shafts take to follow a sudden change of weather or light (0 = at once)
 		float	VolumetricLightRainGlow;		///< how much stronger haze and light shafts are after rain (0 = off, 1 = default, up to 2)
+		float	VolumetricLightDawnMist;		///< how thick the mist in valleys around sunrise is (0 = off, 1 = default, up to 2)
 		// Runs the post chain as a 3-buffer rotation instead of copying through the render target
 		// between effects. Removes nearly every full-screen FP16 StretchRect in the chain.
 		// Default ON - the legacy path is left byte-identical so this can still be A/B'd in game.
