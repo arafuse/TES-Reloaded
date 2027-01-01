@@ -7,7 +7,8 @@ metadata:
 
 `TheRainMemory()` (`TESReloaded/Core/RainMemory.h`, test `Tools\Tests\Run-RainMemoryTest.ps1`) records the last game hour
 with a rainy weather outdoors and a wetness that fills over half a game hour. Waiting, sleeping and fast travel count
-as time. Rain that falls while the player is indoors is not seen.
+as time. Time between two updates counts as rain only if it
+was raining at the first of them, so rain that starts while the player is indoors is not seen.
 
 - **Glow:** haze, shafts and sky glow (`VolumetricLight.data1`, `data2`, `data6` rgb) are multiplied by up to 1.6, fading over
   two game hours, only in weathers that match Clear or Cloudy, and only with a light: the sun, or the moon scaled by

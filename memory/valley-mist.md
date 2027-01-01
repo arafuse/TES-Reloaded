@@ -25,6 +25,8 @@ rules, so change both sides together.
   possible, or rain starting at dawn would thicken the mist.
 - **Colours:** the weather's fog colour in the shade plus sunlight. The `Accum*`/`Base*` colours of VolumetricLight
   are too dark for mist that hides the scene: it looks like smoke.
+- **Noise pattern:** uses VolumetricLight's wind, and a new wind moves the whole pattern at once, so its amount follows
+  `TESR_VolumetricLightData4.y`, which is 0 at the moment of the switch.
 - **Cost when absent:** none; the map is not drawn and the effect does not run at strength 0.
 - `VolumetricCommon.hlsl` holds the shadow lookups, noise and position helpers shared with `VolumetricLight.fx`; the
   including effect must declare the uniforms and samplers first.
