@@ -165,6 +165,7 @@ copy "$(TargetDir)$(TargetName).pdb" "C:\Games\Steam\steamapps\common\Oblivion\D
     <ClInclude Include="..\TESReloaded\Core\ValleyMistMath.h" />
     <ClInclude Include="..\TESReloaded\Core\VolumetricLightWeatherMath.h" />
     <ClInclude Include="..\TESReloaded\Core\StateTransition.h" />
+    <ClInclude Include="..\TESReloaded\Core\RainMemory.h" />
     <ClInclude Include="..\TESReloaded\Core\BarkParallax.h" />
     <ClInclude Include="..\TESReloaded\Core\BarkPassTable.h" />
     <ClInclude Include="..\TESReloaded\Core\LightMerge.h" />

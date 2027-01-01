@@ -16,6 +16,7 @@
 #include "WetActors.h"
 #include "BarkParallax.h"
 #include "StateTransition.h"
+#include "RainMemory.h"
 #include "ValleyMist.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
@@ -2549,6 +2550,33 @@ void ShaderManager::UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, co
 	}
 }
 
+RainMemory& TheRainMemory() {
+	static RainMemory Memory;
+	return Memory;
+}
+
+/// 1 for weathers in which the light glows after rain, else 0.
+static float RainGlowShare(TESWeather* Weather) {
+	const char* Basic = TheSettingManager->MatchBasicWeather(Weather);
+	return !strcmp(Basic, "Clear") || !strcmp(Basic, "Cloudy") ? 1.0f : 0.0f;
+}
+
+/// Strengthens the haze, the light shafts and the sky glow after rain. Light is the share of the glow that
+/// the sun or moon allows.
+static void ApplyRainGlow(ShaderConstants& ShaderConst, TESWeather* CurrentWeather, TESWeather* PreviousWeather, float WeatherPercent, float Light) {
+	float Glow = TheRainMemory().Glow();
+	if (Glow <= 0.0f) return;
+	float Current = RainGlowShare(CurrentWeather);
+	float WeatherShare = PreviousWeather ? std::lerp(RainGlowShare(PreviousWeather), Current, WeatherPercent) : Current;
+	float Factor = GlowFactor(Glow, WeatherShare, Light, TheSettingManager->SettingsMain.Main.VolumetricLightRainGlow);
+	D3DXVECTOR4* Colors[] = { &ShaderConst.VolumetricLight.data1, &ShaderConst.VolumetricLight.data2, &ShaderConst.VolumetricLight.data6 };
+	for (D3DXVECTOR4* Color : Colors) {
+		Color->x *= Factor;
+		Color->y *= Factor;
+		Color->z *= Factor;
+	}
+}
+
 void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate) {
 	SettingsVolumetricLightStruct currentResolved = TheSettingManager->ResolveSettingsVolumetricLight(currentWeather);
 	SettingsVolumetricLightStruct previousResolved = previousWeather ? TheSettingManager->ResolveSettingsVolumetricLight(previousWeather) : currentResolved;
@@ -2695,6 +2723,7 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	else
 		ShaderConst.VolumetricLight.data4.y = std::lerp(previousSettings->animatedFogToggle, 0.0f, weatherPercent * 2);
 
+	ApplyRainGlow(ShaderConst, currentWeather, previousWeather, weatherPercent, LightShare(hasSun, hasMoon, dayPercent, ShaderConst.MoonPhaseCoeff, TheSettingManager->SettingsMain.Main.MoonPhaseLumFull));
 	EaseVolumetricLight(ShaderConst, incoming, hasMoon);
 }
 
@@ -2805,6 +2834,7 @@ void ShaderManager::UpdateConstants() {
 		if (isExteriorLike) {
 			dayPercent = UpdateExteriorLighting(ShaderConst, currentWeather, previousWeather, weatherPercent);
 			UpdateWind(ShaderConst, currentWeather);
+			if (currentWeather) TheRainMemory().Update(TimeGlobals::GetGameDaysPassed() * 24.0 + ShaderConst.GameTime.y, currentWeather->weatherType == TESWeather::WeatherType::kType_Rainy);
 		}
 		else
 			UpdateInteriorLighting(ShaderConst, currentCell, InteriorLighting, isFullyInitialized, InitFrameCount);

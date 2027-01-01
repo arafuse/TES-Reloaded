@@ -125,6 +125,7 @@ struct SettingsMainStruct {
 		float	NearShellBoundary;
 		float	VolumetricLightResolution;
 		float	VolumetricLightFadeTime;		///< seconds the haze and light shafts take to follow a sudden change of weather or light (0 = at once)
+		float	VolumetricLightRainGlow;		///< how much stronger haze and light shafts are after rain (0 = off, 1 = default, up to 2)
 		// Runs the post chain as a 3-buffer rotation instead of copying through the render target
 		// between effects. Removes nearly every full-screen FP16 StretchRect in the chain.
 		// Default ON - the legacy path is left byte-identical so this can still be A/B'd in game.
@@ -812,6 +813,8 @@ public:
 	/// Settings Weather uses: its own section, else worked out from the closest basic weather and its own
 	/// current colours, else [Default].
 	SettingsVolumetricLightStruct	ResolveSettingsVolumetricLight(TESWeather* Weather);
+	/// Name of the basic weather (an INI section such as "Clear") closest to Weather, judged by its own look.
+	const char*				MatchBasicWeather(TESWeather* Weather);
 	void							SetSettingsWeather(TESWeather* Weather);
 	SettingsWeatherStruct*			CreateSettingsWeather(const char* WeatherName);
 

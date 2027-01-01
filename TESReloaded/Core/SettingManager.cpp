@@ -170,6 +170,8 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.VolumetricLightResolution = max(0.05f, min(1.0f, (float)atof(value)));
 	GetPrivateProfileStringA("Main", "VolumetricLightFadeTime", "1.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, (float)atof(value));
+	GetPrivateProfileStringA("Main", "VolumetricLightRainGlow", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightRainGlow = std::clamp((float)atof(value), 0.0f, 2.0f);
 	GetPrivateProfileStringA("Main", "ScreenshotPath", "\\Screenshots", value, SettingStringBuffer, Filename);
 	if (value[0] == '\\') {
 		strcpy(SettingsMain.Main.ScreenshotPath, CurrentPath);
@@ -1597,6 +1599,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "OcclusionActorMargin", ToString(SettingsMain.Main.OcclusionActorMargin).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightResolution", ToString(SettingsMain.Main.VolumetricLightResolution).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightFadeTime", ToString(SettingsMain.Main.VolumetricLightFadeTime).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightRainGlow", ToString(SettingsMain.Main.VolumetricLightRainGlow).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumNew", ToString(SettingsMain.Main.MoonPhaseLumNew).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumQtr", ToString(SettingsMain.Main.MoonPhaseLumQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
@@ -2389,6 +2392,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["OcclusionActorMargin"] = SettingsMain.Main.OcclusionActorMargin;
 				Settings["VolumetricLightResolution"] = SettingsMain.Main.VolumetricLightResolution;
 				Settings["VolumetricLightFadeTime"] = SettingsMain.Main.VolumetricLightFadeTime;
+				Settings["VolumetricLightRainGlow"] = SettingsMain.Main.VolumetricLightRainGlow;
 				Settings["ScreenshotKey"] = SettingsMain.Main.ScreenshotKey;
 				Settings["FPSOverlay"] = SettingsMain.Main.FPSOverlay;
 				Settings["DirectionalLightOverride"] = SettingsMain.Main.DirectionalLightOverride;
@@ -3076,6 +3080,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.VolumetricLightResolution = std::clamp(Value, 0.05f, 1.0f);
 				else if (!strcmp(Setting, "VolumetricLightFadeTime"))
 					SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, Value);
+				else if (!strcmp(Setting, "VolumetricLightRainGlow"))
+					SettingsMain.Main.VolumetricLightRainGlow = std::clamp(Value, 0.0f, 2.0f);
 				else if (!strcmp(Setting, "ScreenshotKey"))
 					SettingsMain.Main.ScreenshotKey = Value;
 				else if (!strcmp(Setting, "FPSOverlay"))
@@ -4399,20 +4405,34 @@ static void CopyWeatherColors(const TESWeather::ColorData& Source, float Out[4][
 		Out[t][2] = Source.colors[t].b;
 	}
 }
+
+static VolumetricLightWeatherMath::WeatherLook GetWeatherLook(TESWeather* Weather) {
+	VolumetricLightWeatherMath::WeatherLook Look;
+	Look.Type = Weather->weatherType;
+	Look.ThunderFrequency = Weather->lightningFrequency;
+	Look.SunGlare = Weather->sunGlare;
+	Look.FogDayFar = Weather->GetFogDayFar();
+	CopyWeatherColors(Weather->colors[TESWeather::eColor_Sunlight], Look.Sunlight);
+	CopyWeatherColors(Weather->colors[TESWeather::eColor_Fog], Look.Fog);
+	return Look;
+}
 #endif
+
+const char* SettingManager::MatchBasicWeather(TESWeather* Weather) {
+
+#if defined(OBLIVION)
+	if (Weather) return VolumetricLightWeatherMath::MatchBasicWeather(GetWeatherLook(Weather));
+#endif
+	return "Default";
+
+}
 
 SettingsVolumetricLightStruct SettingManager::ResolveSettingsVolumetricLight(TESWeather* Weather) {
 
 	if (Weather) {
 		if (SettingsVolumetricLightStruct* Own = GetSettingsVolumetricLight(((TESWeatherEx*)Weather)->EditorName)) return *Own;
 #if defined(OBLIVION)
-		VolumetricLightWeatherMath::WeatherLook Look;
-		Look.Type = Weather->weatherType;
-		Look.ThunderFrequency = Weather->lightningFrequency;
-		Look.SunGlare = Weather->sunGlare;
-		Look.FogDayFar = Weather->GetFogDayFar();
-		CopyWeatherColors(Weather->colors[TESWeather::eColor_Sunlight], Look.Sunlight);
-		CopyWeatherColors(Weather->colors[TESWeather::eColor_Fog], Look.Fog);
+		VolumetricLightWeatherMath::WeatherLook Look = GetWeatherLook(Weather);
 		if (SettingsVolumetricLightStruct* Basic = GetSettingsVolumetricLight(VolumetricLightWeatherMath::MatchBasicWeather(Look)))
 			return VolumetricLightWeatherMath::Derive(*Basic, Look);
 #endif
