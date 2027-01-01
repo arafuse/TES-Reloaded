@@ -70,6 +70,24 @@ namespace {
 
 	}
 
+	/// Returns whether the runtime is DXVK, which has the only HDR path.
+	bool IsDxvkRuntime(IDirect3D9* D3DInterface) {
+
+		IDxvkExtInterface* ExtInterface = NULL;
+		const bool IsDxvk = SUCCEEDED(D3DInterface->QueryInterface(__uuidof(IDxvkExtInterface), (void**)&ExtInterface)) && ExtInterface;
+		if (ExtInterface) ExtInterface->Release();
+		return IsDxvk;
+
+	}
+
+	/// Returns whether SKIF has injected Special K into the game. The DLL is loaded well before the device is
+	/// created, and it has its own SDR to HDR conversion, which must not run on top of ours.
+	bool IsSpecialKInjected() {
+
+		return GetModuleHandleA("SpecialK32.dll") != NULL;
+
+	}
+
 	/// Switches the requested back buffer to 10 bits. CheckDeviceType is logged but not obeyed: DXVK mirrors
 	/// native D3D9's fullscreen-only answer there, while its CreateDevice accepts A2R10G10B10 windowed.
 	void RequestHdr10BackBuffer(IDirect3D9* D3DInterface, UINT Adapter, D3DDEVTYPE DeviceType, D3DPRESENT_PARAMETERS* Params) {
@@ -317,11 +335,11 @@ namespace {
 
 HRESULT CreateDeviceWithHdr10(IDirect3D9* D3DInterface, UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DDevice9** ppReturnedDeviceInterface) {
 
-	IDxvkExtInterface* ExtInterface = NULL;
-	const bool IsDxvk = SUCCEEDED(D3DInterface->QueryInterface(__uuidof(IDxvkExtInterface), (void**)&ExtInterface)) && ExtInterface;
-	if (ExtInterface) ExtInterface->Release();
-	if (!IsDxvk) {
-		Logger::Log("[HDR10] the d3d9 runtime is not DXVK, which has the only HDR path; output stays SDR");
+	const char* SkipReason = NULL;
+	if (!IsDxvkRuntime(D3DInterface)) SkipReason = "the d3d9 runtime is not DXVK, which has the only HDR path";
+	else if (IsSpecialKInjected()) SkipReason = "Special K (SKIF) is active and handles HDR itself";
+	if (SkipReason) {
+		Logger::Log("[HDR10] %s; HDR10 output is off", SkipReason);
 		return D3DInterface->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, ppReturnedDeviceInterface);
 	}
 	LogPresentParameters("requested", pPresentationParameters);
