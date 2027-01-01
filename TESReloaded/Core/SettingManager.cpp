@@ -1432,6 +1432,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Exteriors.InstanceDynamicTrees = GetPrivateProfileIntA("Exteriors", "InstanceDynamicTrees", 1, Filename);
 	GetPrivateProfileStringA("Exteriors", "FadeTime", "1.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.FadeTime = atof(value);
+	GetPrivateProfileStringA("Exteriors", "DarknessFadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.Exteriors.DarknessFadeTime = max(0.0f, (float)atof(value));
 	GetPrivateProfileStringA("Exteriors", "Darkness", "0.2", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.Darkness = atof(value);
 	GetPrivateProfileStringA("Exteriors", "DarknessCloudy", "0.75", value, SettingStringBuffer, Filename);
@@ -1896,6 +1898,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Exteriors", "BiasMaxSlope", ToString(SettingsShadows.Exteriors.BiasMaxSlope).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "ShadowMapFarPlane", ToString(SettingsShadows.Exteriors.ShadowMapFarPlane).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "FadeTime", ToString(SettingsShadows.Exteriors.FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "DarknessFadeTime", ToString(SettingsShadows.Exteriors.DarknessFadeTime).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "SunUpThreshold", ToString(SettingsShadows.Exteriors.SunUpThreshold).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "UseInstancing", ToString(SettingsShadows.Exteriors.UseInstancing).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "StitchStrips", ToString(SettingsShadows.Exteriors.StitchStrips).c_str(), Filename);
@@ -2710,6 +2713,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["BiasMaxSlope"] = SettingsShadows.Exteriors.BiasMaxSlope;
 				Settings["ShadowMapFarPlane"] = SettingsShadows.Exteriors.ShadowMapFarPlane;
 				Settings["FadeTime"] = SettingsShadows.Exteriors.FadeTime;
+				Settings["DarknessFadeTime"] = SettingsShadows.Exteriors.DarknessFadeTime;
 				Settings["SunUpThreshold"] = SettingsShadows.Exteriors.SunUpThreshold;
 				Settings["UseInstancing"] = SettingsShadows.Exteriors.UseInstancing;
 				Settings["StitchStrips"] = SettingsShadows.Exteriors.StitchStrips;
@@ -3669,6 +3673,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				// FadeTime only changes the duration: turning the crossfade on needs its buffers from startup.
 				else if (!strcmp(Setting, "FadeTime"))
 					SettingsShadows.Exteriors.FadeTime = max(0.0f, Value);
+				else if (!strcmp(Setting, "DarknessFadeTime"))
+					SettingsShadows.Exteriors.DarknessFadeTime = max(0.0f, Value);
 				else if (!strcmp(Setting, "SunUpThreshold"))
 					SettingsShadows.Exteriors.SunUpThreshold = Value;
 				else if (!strcmp(Setting, "UseInstancing"))

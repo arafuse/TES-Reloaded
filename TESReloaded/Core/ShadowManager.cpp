@@ -11,6 +11,7 @@
 #include "OcclusionCulling.h"
 #include "LightMerge.h"
 #include "FarTerrainShadow.h"
+#include "StateTransition.h"
 #endif
 #if defined(NEWVEGAS)
 #define RenderStateArgs 0, 0
@@ -1804,6 +1805,25 @@ bool ShadowManager::SunShadowNeeded() {
 	return TheShaderManager->ShaderConst.ShadowMap.ShadowLightDir.z > TheSettingManager->SettingsShadows.Exteriors.SunUpThreshold;
 }
 
+/// The sun-shadow darkness to show this frame. The weather picks one of three values, so Target steps when the
+/// weather changes; a new worldspace has nothing to ease from.
+static float EaseDarkness(float Target) {
+	static StateTransition<1> Transition;
+	static TESWorldSpace* LastWorld = NULL;
+	static double LastMs = 0.0;
+
+	double NowMs = TheFrameRateManager->GetPerformance();
+	double Seconds = max(0.0, (NowMs - LastMs) / 1000.0);
+	LastMs = NowMs;
+	TESWorldSpace* World = Player->GetWorldSpace();
+	if (World != LastWorld) Transition.Reset();
+	LastWorld = World;
+
+	float Values[1] = { Target };
+	Transition.Advance(Values, Seconds, TheSettingManager->SettingsShadows.Exteriors.DarknessFadeTime);
+	return Values[0];
+}
+
 // Exterior shadow pass. Renders two independent, separately-gated things:
 //  - Ortho depth map (DoOrtho): sampled by the precipitation effects (Rain/Snow/SnowAccumulation)
 //    for occlusion along the wind slant; also publishes ShaderConst.ShadowMap.ShadowCameraToLight[MapOrtho]
@@ -1930,7 +1950,7 @@ void ShadowManager::RenderExteriorShadows() {
 		// Under volumetric fog, blend Darkness toward the precipitation tier's by
 		// the fog weight; the selected struct still owns the cascade geometry.
 		float FogWeight = TheSettingManager->SettingsMain.Effects.VolumetricFog ? TheShaderManager->ShaderConst.VolumetricFog.Data.w : 0.0f;
-		ShadowData->y = std::lerp(ShadowsExteriors->Darkness, TheSettingManager->SettingsShadows.ExteriorsPrecip.Darkness, FogWeight);
+		ShadowData->y = EaseDarkness(std::lerp(ShadowsExteriors->Darkness, TheSettingManager->SettingsShadows.ExteriorsPrecip.Darkness, FogWeight));
 		ShadowData->z = 1.0f / (float)ShadowsExteriors->ShadowMapSize[MapNear];
 		ShadowData->w = 1.0f / (float)ShadowsExteriors->ShadowMapSize[MapFar];
 

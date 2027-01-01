@@ -15,6 +15,7 @@
 #include "RainProbe.h"
 #include "WetActors.h"
 #include "BarkParallax.h"
+#include "StateTransition.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
 #if defined(NEWVEGAS)
@@ -2685,7 +2686,7 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 }
 
 void ShaderManager::EaseVolumetricLight(ShaderConstants& ShaderConst, bool incoming, bool hasMoon) {
-	static VolumetricLightWeatherMath::StateTransition<18> Transition;
+	static StateTransition<18> Transition;
 	static TESWorldSpace* LastWorld = NULL;
 	static double LastMs = 0.0;
 	const float kMistHidden = 0.02f;

@@ -116,6 +116,9 @@
     <ClInclude Include="..\TESReloaded\Core\VolumetricLightWeatherMath.h">
       <Filter>Core</Filter>
     </ClInclude>
+    <ClInclude Include="..\TESReloaded\Core\StateTransition.h">
+      <Filter>Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\TESReloaded\Core\BarkParallax.h">
       <Filter>Core</Filter>
     </ClInclude>

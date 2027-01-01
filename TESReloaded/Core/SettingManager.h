@@ -392,6 +392,7 @@ struct SettingsShadowStruct {
 		int					DynamicTreesFarInterval;	// [Exteriors] DynamicTreesFarInterval: redraw the far map's trees every Nth frame (1..8)
 		bool				InstanceDynamicTrees;	// [Exteriors] InstanceDynamicTrees: batch repeated tree meshes in the dynamic-tree composites
 		float				FadeTime;				// [Exteriors] FadeTime: static-map crossfade seconds (0 = off)
+		float				DarknessFadeTime;		// [Exteriors] DarknessFadeTime: seconds to follow a change of darkness with the weather (0 = at once)
 		bool                UsePostProcessing;
 		bool				SunShadowStealth;		// [Exteriors] SunShadowStealth: sun shadow lowers the player's light level
 		bool				IsPlayerInSunShadow;	// [Exteriors] IsPlayerInSunShadow: run the player sun shadow probe for the OBSE command
