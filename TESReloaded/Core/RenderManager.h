@@ -134,6 +134,5 @@ public:
 	IDirect3DTexture9*	DepthTextureINTZ;
 	RECT				SaveGameScreenShotRECT;
 	bool				IsSaveGameScreenShot;
-	bool				FirstPersonView;
 	bool				RESZ;
 };

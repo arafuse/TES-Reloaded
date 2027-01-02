@@ -12,7 +12,6 @@
 #define DocFile "Data\\Docs\\NewVegasReloaded\\NewVegasReloaded.html"
 #define WaterDisplacementMapSize 256.0f
 #define WaterHeightMapSize 256.0f
-#define kSettingNearDistance 0x01203148
 #define kSettingWorldFoV 0x01203160
 #define kSetting1stPersonFoV 0x0120316C
 #define kSettingGridsToLoad 0x011C63D0
@@ -29,7 +28,6 @@ static const char* MainMenuMusic = "NVRMainMenu";
 #define DocFile "Data\\Docs\\OblivionReloaded\\OblivionReloaded.html"
 #define WaterDisplacementMapSize 256.0f
 #define WaterHeightMapSize 256.0f
-#define kSettingNearDistance 0x00B03134
 #define kSettingWorldFoV 0x00B0313C
 #define kSetting1stPersonFoV 0x00000000
 #define kSettingGridsToLoad 0x00B06A2C
@@ -46,7 +44,6 @@ static const char* MainMenuMusic = "Special\\ORMainMenu.mp3";
 #define DocFile "Data\\Docs\\SkyrimReloaded\\SkyrimReloaded.html"
 #define WaterDisplacementMapSize 256.0f
 #define WaterHeightMapSize 256.0f
-#define kSettingNearDistance 0x012C8D54
 #define kSettingWorldFoV 0x012C8D78
 #define kSetting1stPersonFoV 0x012C8D84
 #define kSettingGridsToLoad 0x01241000
@@ -62,7 +59,6 @@ static const UInt32*	SettingGridsToLoad				= (UInt32*)kSettingGridsToLoad;
 static const UInt32*	SettingGridDistantCount			= (UInt32*)0x00B06A90; // Only Oblivion
 static float*			SettingWorldFoV					= (float*)kSettingWorldFoV;
 static float*			Setting1stPersonFoV				= (float*)kSetting1stPersonFoV;
-static float*			SettingNearDistance				= (float*)kSettingNearDistance;
 static float*			SettingLODFadeOutMultActors		= (float*)0x00B0762C; // Only Oblivion
 static float*			SettingLODFadeOutMultItems		= (float*)0x00B07624; // Only Oblivion
 static float*			SettingLODFadeOutMultObjects	= (float*)0x00B0761C; // Only Oblivion
@@ -133,17 +129,6 @@ struct SettingsMainStruct {
 		UInt8	EffectChainPingPong;
 	};
 	
-	struct CameraModeStruct {
-		bool		Enabled;
-		bool		ChasingFirst;
-		bool		ChasingThird;
-		UInt8		Crosshair;
-		float		NearDistanceFirst;
-		float		NearDistanceThird;
-		NiPoint3	Offset;
-		NiPoint3	DialogOffset;
-	};
-
 	struct EquipmentModeStruct {
 		bool		Enabled;
 		bool		SleepingEquipment;
@@ -336,7 +321,6 @@ struct SettingsMainStruct {
 	};
 
 	MainStruct					Main;
-	CameraModeStruct			CameraMode;
 	EquipmentModeStruct			EquipmentMode;
 	GrassModeStruct				GrassMode;
 	MountedCombatStruct			MountedCombat;
