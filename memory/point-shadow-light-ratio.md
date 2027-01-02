@@ -23,8 +23,10 @@ therefore an exact ratio and albedo cancels. Brightness only: luma throughout, s
 `ShadowManager::PublishPointBaseLight`; `TESR_ShadowBaseLight.z` = 1 when any point light is published):
 - ambient luma and directional luma × N.L, from `Tes->niDirectionalLight` (`Amb`, `Diff`, `Dimmer`;
   `m_direction` is the direction of travel, so to-light = -m_direction)
-- each slot's UNFADED luminance (`TESR_ShadowSlotLuminance0/1/2`, one component per slot), over the cube far plane (257 for torches);
-  the point pass's lost light uses the faded one, so lost <= total
+- each slot's UNFADED luminance (`TESR_ShadowSlotLuminance0/1/2`, one component per slot), over the light's REAL radius
+  (`TESR_ShadowSlotRadius0/1/2`), never the cube far plane: a carried torch's far plane is only 257, and a total cut off
+  there makes another lamp's shadow erase the torchlight too, with a hard cut at that lamp's reach. The point pass's lost
+  light uses the faded luminance and the smaller of the two falloffs, so lost <= total
 - the 8 nearest scene lights that hold no slot (`TESR_ShadowFillLights0/1` rows: camera-relative xyz,
   w = radius). Slot lights are excluded by `PointLightSlot::ShadedLight`, an identity token that survives
   eviction (eviction leaves RetiringLight NULL on purpose). With point shadows off, every light is a fill.
