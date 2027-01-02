@@ -830,6 +830,32 @@ void RenderHook::TrackWaterReflectionCull(NiAVObject* Object) {
 
 }
 
+/// Replaces the reflection pass's call to GridDistantArray's loaded-cell visibility function
+/// (0x00483CD0, called at 0x0049C75A with Hide = 0), which shows the distant statics of every loaded
+/// cell. The pass hides the real objects of the outer ring only, so with bUseWaterReflectionsStatics
+/// on, the inner cells drew both versions of each static in the same place and the reflection
+/// flickered. Hides the distant statics again wherever the cell's real node is drawn; the engine's
+/// own call after the pass hides them all.
+static void __fastcall TrackShowDistantStatics(GridDistantArray* Distant, void* Edx, UInt32 Hide) {
+
+	static const UInt8*  const UseWaterReflectionsStatics = (UInt8*)0x00B07078;
+	static const UInt32* const SettingGridDistantCount = (UInt32*)0x00B06A90;
+
+	ThisCall(0x00483CD0, Distant, Hide);
+	if (Hide || !*UseWaterReflectionsStatics || !Tes->gridCellArray) return;
+
+	for (UInt32 x = 0; x < *SettingGridsToLoad; x++) {
+		for (UInt32 y = 0; y < *SettingGridsToLoad; y++) {
+			TESObjectCELL* Cell = Tes->gridCellArray->GetCell(x, y);
+			NiNode* CellNode = Cell ? Cell->niNode : NULL;
+			if (!CellNode || (CellNode->m_flags & NiAVObject::kFlag_AppCulled)) continue;
+			NiNode* DistantNode = Distant->grid[(x + *SettingGridDistantCount) * Distant->size + y + *SettingGridDistantCount].niNode;
+			if (DistantNode) DistantNode->m_flags |= NiAVObject::kFlag_AppCulled;
+		}
+	}
+
+}
+
 // NiRenderer_ReflectionPass (0x0049BEF0, thiscall, two dword arguments, ret 8), called once a frame
 // from 0x0049E9BF. Hooked to time the whole reflection pass for the frame profiler and, for
 // WaterReflectionPlane, to apply the picked plane height before the pass and record the one it used.
@@ -2248,6 +2274,7 @@ void CreateRenderHook() {
 #elif defined(OBLIVION)
 	SafeWrite32(0x0049BFAF, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // Constructor
 	WriteRelCall(0x0049BFE8, (UInt32)&WaterReflectionPlane::TrackNearWaterCellLookup); // Reflection pass near-water cell lookup
+	WriteRelCall(0x0049C75A, (UInt32)&TrackShowDistantStatics); // Reflection pass distant statics of the loaded cells
 	SafeWrite32(0x007C1045, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C104F, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface
 	SafeWrite32(0x007C10F9, TheSettingManager->SettingsMain.Main.WaterReflectionMapSize); // RenderedSurface

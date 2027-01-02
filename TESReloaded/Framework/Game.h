@@ -8124,9 +8124,9 @@ class GridDistantArray : public GridArray {
 public:
 	struct DistantGridEntry {
 		UInt32			unk00;
-		UInt32			unk04;
-		UInt32			unk08;
-		UInt32			unk0C;
+		NiNode*			niNode;		// 04 the cell's distant statics, NULL until loaded
+		SInt32			cellX;		// 08
+		SInt32			cellY;		// 0C
 	};
 
 	UInt32				worldX;		// 04
