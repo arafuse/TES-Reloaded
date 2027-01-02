@@ -76,6 +76,7 @@ struct VS_OUTPUT {
 
 struct PS_OUTPUT {
 	float4 color_0 : COLOR0;
+	float4 color_1 : COLOR1; // TESR_POMDepthBuffer: (distance, 0) marks distant water for ShadowsExteriors
 };
 
 // Code:
@@ -195,6 +196,7 @@ PS_OUTPUT main(VS_OUTPUT IN, float2 PixelPos : VPOS) {
 
 	OUT.color_0.rgb = water_result.rgb;
 	OUT.color_0.a = 1;
+	OUT.color_1 = float4(length(IN.texcoord_1.xyz), 0, 0, 0);
 
 	return OUT;
 };

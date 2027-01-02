@@ -61,15 +61,11 @@ struct ShaderConstants {
 		D3DXMATRIX		ShadowCameraToLight[4];
 		D3DXVECTOR4		ShadowCubeMapLightPosition;	// light being baked this pass (camera-relative)
 		// Per point-light slot: xyz camera-relative, w = far plane (0 = empty slot).
-		// Size must stay in step with ShadowManager::PointLightMax (this header is included first,
-		// so it cannot reference it) and with the sampler count in ShadowsPoint.fx.
-		D3DXVECTOR4		ShadowCastLightPosition[4];
-		// One component per point-light slot (x = slot 0 .. w = slot 3): luma(Diff) * Dimmer, the
-		// brightness this light contributes and therefore the amount its shadow removes. Brightness
-		// only, never colour -- the shadow darkens all three channels equally. The component count
-		// must stay in step with ShadowManager::PointLightMax (this header is included first, so it
-		// cannot reference it).
-		D3DXVECTOR4		ShadowCastLightLuminance;
+		D3DXVECTOR4		ShadowCastLightPosition[PointShadowLightMax];
+		// One component per point-light slot (slot s = component s % 4 of vector s / 4): luma(Diff) *
+		// Dimmer, the brightness this light contributes and therefore the amount its shadow removes.
+		// Brightness only, never colour -- the shadow darkens all three channels equally.
+		D3DXVECTOR4		ShadowCastLightLuminance[(PointShadowLightMax + 3) / 4];
 		D3DXVECTOR4		ShadowLightDir;
 		D3DXVECTOR4		ShadowBiasDeferred;
 		// x = terminator width, y = max slope clamp, z = adaptive enable (0/1),
@@ -92,6 +88,13 @@ struct ShaderConstants {
 		// current one). 1 means no crossfade is in flight, which is the steady state and the value
 		// the apply shader branches on to skip the previous map set entirely. y/z/w unused.
 		D3DXVECTOR4		ShadowFadeData;
+		/// TESR_FarTerrainShadowTransform: absolute world position to the far-terrain shadow map's clip space.
+		D3DXMATRIX		FarTerrainTransform;
+		/// TESR_FarTerrainShadowTransformPrev: the same for the map before the last redraw. Read while z below is < 1.
+		D3DXMATRIX		FarTerrainTransformPrev;
+		/// TESR_FarTerrainShadowData: x = strength in the haze, with the horizon fade; y = strength on distant
+		/// land, without it (both 0 while there is no landscape to draw), z = blend from the previous map to the current one (1 = done), w = texel size in UV.
+		D3DXVECTOR4		FarTerrainData;
 	};
 
 	struct PointLightStruct {
@@ -145,14 +148,15 @@ struct ShaderConstants {
 	// (the old system overloaded one TESR_ShadowCubeData between phases — a known trap).
 	struct ShadowPointStruct {
 		D3DXVECTOR4		BakeData;	// bake phase: x = skinned flag, y = alpha flag, z = far plane
-		D3DXVECTOR4		PointData;	// sample phase: x = shadow strength scale (volumetric fog lightens it),
+		D3DXVECTOR4		PointData;	// sample phase: x = shadow strength scale ([Point] Strength, lightened by volumetric fog),
 									// z = 1 / cube map size, w = depth bias (
 									// y is a neutral 1.0, kept only so a stale compiled ShadowsPoint.fx
 									// reading it as a darkness preshader degrades to "no point shadows")
 		// The sun and point applies darken a pixel by the fraction of its light a shadow removes, so they
 		// need the light that stays. These describe everything that lights the scene, as luma, the way
 		// the engine sums it (SceneLightTotal.hlsl).
-		D3DXVECTOR4		SlotLuminance;	// per slot like ShadowCastLightLuminance, but WITHOUT the fade
+		D3DXVECTOR4		SlotLuminance[(PointShadowLightMax + 3) / 4];	// per slot like ShadowCastLightLuminance, but WITHOUT the fade
+		D3DXVECTOR4		SlotRadius[(PointShadowLightMax + 3) / 4];		// per slot: the radius the engine lights with, which a carried torch's cube far plane falls short of
 		D3DXVECTOR4		BaseLight;		// x = ambient luma, y = directional (sun/moon/cell) luma, z = 1 if any point light is published
 		D3DXVECTOR4		DirLight;		// xyz = unit vector toward the directional light
 		// Scene lights that hold no slot, 4 per matrix: row = xyz camera-relative, w = radius (0 = empty).
@@ -242,6 +246,14 @@ struct ShaderConstants {
 	struct TAAStruct {
 		D3DXVECTOR4		Data;
 	};
+	/// Constants of ValleyMist.fx, written by ValleyMist.cpp.
+	struct ValleyMistStruct {
+		D3DXVECTOR4		Data;			///< x = strength, y = blend from the previous map (1 = done)
+		D3DXVECTOR4		Window;			///< xy = world position of the map's centre, z = 1 / its side
+		D3DXVECTOR4		WindowPrev;		///< the same for the previous map
+		D3DXVECTOR4		Shade;			///< rgb = mist in the shade
+		D3DXVECTOR4		Light;			///< rgb = sun or moon light, 0 below the horizon
+	};
 	struct VolumetricLightStruct {
 
 		D3DXVECTOR4 data1;
@@ -257,7 +269,7 @@ struct ShaderConstants {
 		//w = Base Distance
 
 		D3DXVECTOR4 data3;
-		//x = UNUSED
+		//x = Light shaft strength (0 where the sky has no sun or moon)
 		//y = Accum cutoff
 		//z = Blur
 		//w = Accum height Cutoff
@@ -282,11 +294,13 @@ struct ShaderConstants {
 
 	};
 
+	/// Original ambient light of an interior cell, captured before the interior dimmer changes it.
 	struct SimpleLightingStruct {
 		UInt8	r;
 		UInt8	g;
 		UInt8	b;
 		UInt8	a;
+		bool	Dimmed;		///< the dimmer has overwritten the cell's ambient light, so it needs restoring at 1
 	};
 
 	typedef std::map<std::string, SimpleLightingStruct> InteriorLightingMap;
@@ -361,6 +375,7 @@ struct ShaderConstants {
 	TAAStruct				TAA;
 	VolumetricFogStruct		VolumetricFog;
 	VolumetricLightStruct	VolumetricLight;
+	ValleyMistStruct			ValleyMist;
 	bool					EveningTransLightDirSet;
 	D3DXVECTOR4				EveningTransLightDir;
 	bool					MorningTransLightDirSet;
@@ -505,7 +520,16 @@ public:
 	/// Runs the effect chain in place on the engine's tone-mapped SDR image. The default order.
 	void					RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTarget);
 	void					RenderEffects(IDirect3DSurface9* RenderTarget);
-	void					RenderShadowsMidScene(bool Shell = false); // sun + point shadow apply, run mid-scene before the first near-water draw; Shell = again over the near shell, from its own depth
+	/// Sun and point shadow apply, run mid-scene before the first near-water draw. Shell runs it again over
+	/// the near shell, from its own depth. Blended runs it again over only the surfaces drawn since
+	/// BeginBlendedShadows, in the pass Shell names.
+	void					RenderShadowsMidScene(bool Shell = false, bool Blended = false);
+	/// Snapshots the depth before a sorted list's depth-writing blended surfaces (hair, thatch edges) are
+	/// drawn. False when no shadow effect could shade them; draw the list as usual then.
+	bool					BeginBlendedShadows();
+	/// Shadows the surfaces drawn since BeginBlendedShadows. Must run before anything that writes no depth
+	/// (mist, particles) is drawn over them.
+	void					EndBlendedShadows();
 	/// Runs once per main pass, right before the engine draws its first back-to-front sorted
 	/// (alpha-blended) list: every opaque draw, grass and near water are in by then, and no mist,
 	/// particle or other transparent draw yet. Applies the shadows if no near water did, then the
@@ -530,6 +554,8 @@ public:
 	void					RenderShellSeamDebug(IDirect3DSurface9* RenderTarget); // Develop.NearShellDebug = 3: paints each pixel by the pass that drew it, 4: depth contours; over the finished chain
 	bool					CreateShellCopy();		 // lazily builds what the masked capture needs; false = caller falls back to a blind blit
 	bool					CaptureDeviceState();	 // snapshot the full device state into CachedStateBlock; false = unavailable, caller must bail
+	/// Sets up a full-screen pass: no depth, blending or culling, and the effect quad. Pair with CaptureDeviceState.
+	void					SetFullScreenPassState();
 	void					ProfileBlitToSource(IDirect3DSurface9* RenderTarget); // counted scene->SourceSurface copy
 	// --- Post chain, opt-in rotation (Main.EffectChainPingPong) --------------------------------
 	// The legacy chain hands the image between effects through the render target: every effect ends
@@ -655,10 +681,11 @@ public:
 	SettingsAmbientOcclusionStruct* sas;
 	SettingsBloomStruct* sbs;
 	SettingsColoringStruct* scs;
-	ShaderConstants::SimpleLightingStruct	InteriorLighting;
+	ShaderConstants::SimpleLightingStruct*	InteriorLighting = NULL;	///< the current interior's entry in ShaderConst.InteriorLighting
 	IDirect3DVertexBuffer9*	EffectVertex;
 	// Near-shell depth flatten. All of it is built on first use and left NULL when the shell never
 	// runs, so a disabled shell costs neither the full-screen INTZ surface nor the shader loads.
+	IDirect3DTexture9*		BlendedBaseDepthTexture;	///< Depth resolved by BeginBlendedShadows; created on first use
 	IDirect3DTexture9*		ShellMaskTexture;			// post-shell depth resolve = the shell's coverage mask
 	IDirect3DSurface9*		ShellFlattenDepthSurface;	// level 0 of RenderManager::DepthTexture, bound as the target
 	IDirect3DSurface9*		ShellFlattenPreWaterSurface;// level 0 of RenderManager::DepthTexturePreWater, ditto
@@ -700,6 +727,10 @@ public:
 	EffectRecord*			SharpeningEffect;
 	EffectRecord*			VolumetricFogEffect;
 	EffectRecord*			VolumetricLightEffect;
+	/// Draws the mist in valleys. Lives as long as VolumetricLightEffect, as does ValleyMistMapEffect.
+	EffectRecord*			ValleyMistEffect;
+	/// Turns the map of the land into mist heights (ValleyMist.cpp).
+	EffectRecord*			ValleyMistMapEffect;
 	EffectRecord*			RainEffect;
 	EffectRecord*			SnowEffect;
 	EffectRecord*			ShadowsExteriorsEffect;
@@ -716,7 +747,7 @@ private:
 	static void UpdateCelestialDirections(ShaderConstants& ShaderConst, NiNode* SunRoot, Moon* Masser, Moon* Secunda, TESClimate* climate, float lastGameTime);
 	static void UpdateMoonPhaseCoeff(ShaderConstants& ShaderConst, TESClimate* climate, int& GameDay);
 	static float UpdateExteriorLighting(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent);
-	static void UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct& InteriorLighting, bool& isFullyInitialized, int& InitFrameCount);
+	static void UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct* InteriorLighting, bool& isFullyInitialized, int& InitFrameCount);
 	static void UpdateWater(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, SettingsWaterStruct* sws);
 	static void UpdateSnowAccumulation(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather);
 	static void UpdateWetWorld(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent);
@@ -736,6 +767,9 @@ private:
 	static void UpdateSharpening(ShaderConstants& ShaderConst);
 	static void UpdateVolumetricFog(ShaderConstants& ShaderConst, float weatherPercent);
 	static void UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, const JitterPattern jitterPattern[2]);
-	static void UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent);
+	static void UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate);
+	/// Turns the VolumetricLight values of this frame into eased ones, so weather and light changes never show
+	/// as a step. incoming: the new weather's wind should be the one in use.
+	static void EaseVolumetricLight(ShaderConstants& ShaderConst, bool incoming, bool hasMoon);
 	static void UpdateSpecular(ShaderConstants& ShaderConst);
 };

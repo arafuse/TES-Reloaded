@@ -10,6 +10,9 @@
 #include "TreeCollision.h"
 #include "OcclusionCulling.h"
 #include "LightMerge.h"
+#include "FarTerrainShadow.h"
+#include "ValleyMist.h"
+#include "StateTransition.h"
 #endif
 #if defined(NEWVEGAS)
 #define RenderStateArgs 0, 0
@@ -403,7 +406,7 @@ void ShadowManager::CreateCubeMapSurfaces(IDirect3DDevice9* Device, UINT CubeMap
 		if (FAILED(Device->CreateCubeTexture(CubeMapSize, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R32F, D3DPOOL_DEFAULT, &ShadowCubeMapTexture[i], NULL))) {
 			Logger::Log("ShadowManager: point cube map %d allocation FAILED (size %u)", i, CubeMapSize);
 			ShadowCubeMapTexture[i] = NULL;
-			continue;
+			break; // SelectPointLights uses only the slots before the first missing cube
 		}
 		for (int j = 0; j < 6; j++)
 			ShadowCubeMapTexture[i]->GetCubeMapSurface((D3DCUBEMAP_FACES)j, 0, &ShadowCubeMapSurface[i][j]);
@@ -483,6 +486,8 @@ ShadowManager::ShadowManager() {
 	LoadShadowShaders(Device);
 	CreateShadowMapSurfaces(Device, ShadowsExteriors);
 	CreateCubeMapSurfaces(Device, ShadowCubeMapSize);
+	FarTerrainShadow::Create(Device);
+	ValleyMist::Create(Device);
 
 	ShadowCubeMapViewPort = { 0, 0, ShadowCubeMapSize, ShadowCubeMapSize, 0.0f, 1.0f };
 	for (int i = 0; i < PointLightMax; i++) {
@@ -494,6 +499,7 @@ ShadowManager::ShadowManager() {
 		PointSlots[i].ViewCulled = false;
 		PointSlots[i].Intensity = 0.0f;
 		PointSlots[i].LastFarPlane = 0.0f;
+		PointSlots[i].LastRadius = 0.0f;
 		PointSlots[i].LastLuminance = 0.0f;
 		PointSlots[i].RetiringLight = NULL;
 		PointSlots[i].ShadedLight = NULL;
@@ -963,6 +969,14 @@ void ShadowManager::SnapStaticFadeIfTeleported(SettingsShadowStruct::ExteriorsSt
 		float Len = D3DXVec3Length(&D);
 		if (Len > S->ShadowMapRadius[MapNear + i]) { StaticFadeT = 1.0f; return; }
 	}
+}
+
+bool ShadowManager::LeftStaticRegions(SettingsShadowStruct::ExteriorsStruct* S) {
+	for (int i = 0; i < 2; i++) {
+		D3DXVECTOR3 Drift = LookAtPosition - Regions[i].AnchorPos;
+		if (D3DXVec3Length(&Drift) > S->ShadowMapRadius[MapNear + i]) return true;
+	}
+	return false;
 }
 
 // Publish the crossfade scalar and, only while one is in flight, the previous bake's sample matrices.
@@ -1794,6 +1808,25 @@ bool ShadowManager::SunShadowNeeded() {
 	return TheShaderManager->ShaderConst.ShadowMap.ShadowLightDir.z > TheSettingManager->SettingsShadows.Exteriors.SunUpThreshold;
 }
 
+/// The sun-shadow darkness to show this frame. The weather picks one of three values, so Target steps when the
+/// weather changes; a new worldspace has nothing to ease from.
+static float EaseDarkness(float Target) {
+	static StateTransition<1> Transition;
+	static TESWorldSpace* LastWorld = NULL;
+	static double LastMs = 0.0;
+
+	double NowMs = TheFrameRateManager->GetPerformance();
+	double Seconds = max(0.0, (NowMs - LastMs) / 1000.0);
+	LastMs = NowMs;
+	TESWorldSpace* World = Player->GetWorldSpace();
+	if (World != LastWorld) Transition.Reset();
+	LastWorld = World;
+
+	float Values[1] = { Target };
+	Transition.Advance(Values, Seconds, TheSettingManager->SettingsShadows.Exteriors.DarknessFadeTime);
+	return Values[0];
+}
+
 // Exterior shadow pass. Renders two independent, separately-gated things:
 //  - Ortho depth map (DoOrtho): sampled by the precipitation effects (Rain/Snow/SnowAccumulation)
 //    for occlusion along the wind slant; also publishes ShaderConst.ShadowMap.ShadowCameraToLight[MapOrtho]
@@ -1803,6 +1836,7 @@ bool ShadowManager::SunShadowNeeded() {
 // Point-light cube shadows are a separate pass (RenderPointShadows, driven from RenderShadowMaps).
 void ShadowManager::RenderExteriorShadows() {
 	if (!Player->IsExteriorLike()) return;
+	ValleyMist::UpdateMap(TheRenderManager->device);
 	bool DoOrtho = OrthoNeeded();
 	bool DoSun   = SunShadowNeeded();
 	// Published every exterior frame: the apply runs more broadly than this
@@ -1811,6 +1845,7 @@ void ShadowManager::RenderExteriorShadows() {
 	// The fade clock only advances with sun, so end any crossfade on sunless
 	// frames rather than resume it against maps from before the gap.
 	if (!DoSun) {
+		FarTerrainShadow::Disable();
 		StaticFadeT = 1.0f;
 		Regions[0].PrevValid = Regions[1].PrevValid = false;
 		TheShaderManager->ShaderConst.ShadowMap.ShadowFadeData.x = 1.0f;
@@ -1852,6 +1887,7 @@ void ShadowManager::RenderExteriorShadows() {
 
 	if (DoSun) {
 		D3DXVECTOR4* SunDir = &TheShaderManager->ShaderConst.ShadowMap.ShadowLightDir;
+		FarTerrainShadow::Update(TheRenderManager->device);
 		// Before any bake, so the bakes and composites in this frame agree on where trees are drawn.
 		UpdateDynamicTreeRegions(ShadowsExteriors);
 		// Never-baked regions bake at once so they are never sampled unbaked. In
@@ -1871,8 +1907,8 @@ void ShadowManager::RenderExteriorShadows() {
 				StaticFadeT = 1.0f;
 				ForceRebake = false;
 			}
-			else if (ForceRebake) {
-				// Cell change: both regions rebake together, as the old invalidation path did.
+			else if (ForceRebake && (!StaticFadeEnabled() || StaticFadeT >= 1.0f || LeftStaticRegions(ShadowsExteriors))) {
+				// Cell change: both regions rebake together. Waits for a running fade, which it would cut short.
 				ForceRebake = false;
 				BeginStaticCrossfade();
 				BakeStaticRegion(MapNear, ShadowsExteriors, SunDir);
@@ -1918,7 +1954,7 @@ void ShadowManager::RenderExteriorShadows() {
 		// Under volumetric fog, blend Darkness toward the precipitation tier's by
 		// the fog weight; the selected struct still owns the cascade geometry.
 		float FogWeight = TheSettingManager->SettingsMain.Effects.VolumetricFog ? TheShaderManager->ShaderConst.VolumetricFog.Data.w : 0.0f;
-		ShadowData->y = std::lerp(ShadowsExteriors->Darkness, TheSettingManager->SettingsShadows.ExteriorsPrecip.Darkness, FogWeight);
+		ShadowData->y = EaseDarkness(std::lerp(ShadowsExteriors->Darkness, TheSettingManager->SettingsShadows.ExteriorsPrecip.Darkness, FogWeight));
 		ShadowData->z = 1.0f / (float)ShadowsExteriors->ShadowMapSize[MapNear];
 		ShadowData->w = 1.0f / (float)ShadowsExteriors->ShadowMapSize[MapFar];
 
@@ -1928,8 +1964,8 @@ void ShadowManager::RenderExteriorShadows() {
 
 // ---------------------------------------------------------------------------------------------
 // Point-light shadows (unified interior/exterior). Up to PointLightMax lights each own a shadow
-// cube map, baked camera-relative and cached until the slot is dirtied. Nothing here is gated on
-// worldspace: interiors and exteriors run the identical path.
+// cube map, baked camera-relative and cached until the slot is dirtied. Interiors and exteriors run
+// the identical path, apart from the light count and which ref list is walked.
 // ---------------------------------------------------------------------------------------------
 
 void ShadowManager::CollectSceneLights() {
@@ -2035,14 +2071,15 @@ void ShadowManager::SelectPointLights() {
 	SettingsShadowStruct::PointStruct* Settings = &TheSettingManager->SettingsShadows.Point;
 	SettingsMainStruct::EquipmentModeStruct* EquipmentModeSettings = &TheSettingManager->SettingsMain.EquipmentMode;
 	bool TorchOnBeltEnabled = EquipmentModeSettings->Enabled && EquipmentModeSettings->TorchKey != 255;
-	int MaxSlots = Settings->LightCount;
+	int MaxSlots = Player->GetWorldSpace() ? Settings->LightCountExt : Settings->LightCountInt;
 	if (MaxSlots > PointLightMax) MaxSlots = PointLightMax;
+	while (MaxSlots > 1 && !ShadowCubeMapTexture[MaxSlots - 1]) MaxSlots--;
 	if (MaxSlots < 1) MaxSlots = 1;
 
 	CollectSceneLights();
 
 	// Candidates, nearest first; SceneLights is sorted, so stop at the cut.
-	const int MaxCandidates = 16;
+	const int MaxCandidates = PointLightMax * 2;
 	struct Candidate { NiPointLight* Light; float Dist; };
 	Candidate Candidates[MaxCandidates];
 	bool Taken[MaxCandidates] = { false };
@@ -2134,8 +2171,9 @@ void ShadowManager::SelectPointLights() {
 void ShadowManager::PublishPointLightConstants() {
 	D3DXVECTOR4* Positions = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition;
 	// One component per slot, indexed as a float array.
-	float* Luminance = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance;
-	float* SlotLuminance = TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
+	float* Luminance = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance[0];
+	float* SlotLuminance = TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance[0];
+	float* SlotRadius = TheShaderManager->ShaderConst.ShadowPoint.SlotRadius[0];
 	// Nothing else reads Diff/Dimmer, and a bad value silently kills point
 	// shadows, so log them once per occupant while profiling.
 	static NiPointLight* LastLoggedLight[PointLightMax] = { NULL };
@@ -2154,12 +2192,14 @@ void ShadowManager::PublishPointLightConstants() {
 				Positions[s].w = Slot.LastFarPlane;
 				Luminance[s] = Slot.LastLuminance * Slot.Intensity;
 				SlotLuminance[s] = Slot.LastLuminance;
+				SlotRadius[s] = Slot.LastRadius;
 				Shaded++;
 			}
 			else {
 				Positions[s] = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 				Luminance[s] = 0.0f;
 				SlotLuminance[s] = 0.0f;
+				SlotRadius[s] = 0.0f;
 				Slot.ShadedLight = NULL;
 			}
 			LastLoggedLight[s] = NULL;
@@ -2167,8 +2207,8 @@ void ShadowManager::PublishPointLightConstants() {
 		}
 		NiPoint3 Origin = PointShadowOrigin(Light);
 		NiPoint3* LightPos = &Origin;
-		// Carried torches use a fixed far plane: their large authored radius would
-		// waste the cube's precision on range the torch never lights.
+		// Carried torches use a fixed far plane, to spend the cube's precision near the torch.
+		// Their light reaches farther, so its real radius is published separately.
 		float FarPlane = Light->CanCarry ? 257.0f + LightMerge::ShadowReach(Light) : Light->Spec.r;
 		Positions[s].x = LightPos->x - TheRenderManager->CameraPosition.x;
 		Positions[s].y = LightPos->y - TheRenderManager->CameraPosition.y;
@@ -2178,9 +2218,11 @@ void ShadowManager::PublishPointLightConstants() {
 		// brightness only, since removing the hue tinted shadows. Cached unfaded so a
 		// retiring slot fades from the true brightness.
 		Slot.LastFarPlane = FarPlane;
+		Slot.LastRadius = Light->Spec.r;
 		Slot.LastLuminance = (0.299f * Light->Diff.r + 0.587f * Light->Diff.g + 0.114f * Light->Diff.b) * Light->Dimmer;
 		Luminance[s] = Slot.LastLuminance * Slot.Intensity;
 		SlotLuminance[s] = Slot.LastLuminance;
+		SlotRadius[s] = Slot.LastRadius;
 		Slot.ShadedLight = Light;
 		if (ProfilingEnabled && LastLoggedLight[s] != Light) {
 			LastLoggedLight[s] = Light;
@@ -2324,8 +2366,8 @@ void ShadowManager::ClassifyCellForPointSlots(TESObjectCELL* Cell, UInt64* Check
 	}
 }
 
-// The ONLY place the point path distinguishes interiors from exteriors: which ref list to walk.
-// Everything downstream (classification, baking, applying) is identical.
+// Interiors and exteriors differ here only in which ref list to walk. Everything downstream
+// (classification, baking, applying) is identical.
 void ShadowManager::BuildPointGeoLists(UInt64* Checksums) {
 	ClearCubeMapNodeLists();
 	if (Player->GetWorldSpace()) {
@@ -2599,8 +2641,9 @@ void ShadowManager::RenderPointShadows() {
 			PointSlots[s].ShadedLight = NULL;
 			TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[s] = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 		}
-		TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
-		TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
+		memset(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance));
+		memset(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance));
+		memset(TheShaderManager->ShaderConst.ShadowPoint.SlotRadius, 0, sizeof(TheShaderManager->ShaderConst.ShadowPoint.SlotRadius));
 		// Pin the clock so the disabled gap does not snap the first slot to full.
 		PointFadeLastMs = TheFrameRateManager->GetPerformance();
 		// The sun shadow still spares point light, so every scene light is published as a fill light.
@@ -2630,10 +2673,11 @@ void ShadowManager::RenderPointShadows() {
 	PublishPointLightConstants();
 
 	D3DXVECTOR4* PointData = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
-	// Strength scale, blended toward [Point] FogStrength under volumetric fog
-	// so fogged torch shadows stop reading black.
+	// [Point] Strength, scaled toward FogStrength under volumetric fog so fogged torch shadows stop
+	// reading black.
 	float FogWeight = TheSettingManager->SettingsMain.Effects.VolumetricFog ? TheShaderManager->ShaderConst.VolumetricFog.Data.w : 0.0f;
-	PointData->x = std::lerp(1.0f, TheSettingManager->SettingsShadows.Point.FogStrength, FogWeight);
+	const SettingsShadowStruct::PointStruct& PointSettings = TheSettingManager->SettingsShadows.Point;
+	PointData->x = PointSettings.Strength * std::lerp(1.0f, PointSettings.FogStrength, FogWeight);
 	// Unused since darkness became light-derived, but a stale compiled
 	// ShadowsPoint.fx still reads .y; 1.0 degrades it to no point shadows.
 	PointData->y = 1.0f;
@@ -2986,16 +3030,21 @@ void ShadowManager::RenderSkinnedGeo(NiGeometry* Geo, D3DXVECTOR4* ShadowData) {
 }
 
 
+/// Cloudy-class weathers with a sun glare (0-255) below this are overcast. Overcast and fog records stay at
+/// 50 or less, sunny ones with clouds start around 90.
+static const UInt8 kOvercastMaxSunGlare = 64;
+
 // Three weather-driven darkness tiers (INI [Exteriors] Darkness/DarknessCloudy/DarknessPrecipitation):
-// clear (Pleasant/None) is darkest, Cloudy is lighter, Rainy/Snow is lightest. weatherType is a bitmask
-// (see TESWeather::WeatherType), so test with & rather than equality; precipitation takes priority over
-// cloudy if a weather record somehow sets both bits.
+// clear is darkest, overcast is lighter, Rainy/Snow is lightest. weatherType is a bitmask (see
+// TESWeather::WeatherType), so test with & rather than equality; precipitation takes priority over
+// cloudy if a weather record somehow sets both bits. The Cloudy class covers both sunny weather with
+// broken clouds and fully overcast or foggy weather, so only a hidden sun (low glare) counts as overcast.
 SettingsShadowStruct::ExteriorsStruct* ShadowManager::SelectExteriorShadowSettings() {
 	TESWeather* currentWeather = Tes->sky->firstWeather;
 	UInt32 weatherType = currentWeather->weatherType;
 	if (weatherType & (TESWeather::WeatherType::kType_Rainy | TESWeather::WeatherType::kType_Snow))
 		return &TheSettingManager->SettingsShadows.ExteriorsPrecip;
-	if (weatherType & TESWeather::WeatherType::kType_Cloudy)
+	if ((weatherType & TESWeather::WeatherType::kType_Cloudy) && currentWeather->sunGlare < kOvercastMaxSunGlare)
 		return &TheSettingManager->SettingsShadows.ExteriorsAlt;
 	return &TheSettingManager->SettingsShadows.Exteriors;
 }

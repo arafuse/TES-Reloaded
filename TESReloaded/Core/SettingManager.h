@@ -1,5 +1,7 @@
 #pragma once
 
+#include "VolumetricLightWeatherMath.h"
+
 #if defined(NEWVEGAS)
 #define ScreenshotFilenamePrefix "NewVegas"
 #define SettingsPath "\\Data\\Shaders\\NewVegasReloaded\\"
@@ -97,7 +99,9 @@ struct SettingsMainStruct {
 		float	MoonPhaseLumHalf;
 		float	MoonPhaseLumTQtr;
 		float	MoonPhaseLumFull;
-		float	InteriorDimmerCoeff;
+		float	InteriorDimmerCoeffDefault;		///< ambient light scale in interiors whose music type is Default; 1 leaves the cell alone
+		float	InteriorDimmerCoeffPublic;		///< same, for music type Public
+		float	InteriorDimmerCoeffDungeon;		///< same, for music type Dungeon
 		UInt8	ScreenshotType;
 		UInt8	AnisotropicFilter;
 		UInt16	ScreenshotKey;
@@ -117,9 +121,12 @@ struct SettingsMainStruct {
 		float	OcclusionActorMargin;			///< world units added to an actor's query bound for its movement while results are a frame late
 		float	FarPlaneDistance;
 		float	FoV;
-		bool	NearShellEnabled;
+		UInt8	NearShellEnabled;				///< 0 never, 1 always, 2 only while the near distance is below RenderManager's NearShellAutoDistance
 		float	NearShellBoundary;
 		float	VolumetricLightResolution;
+		float	VolumetricLightFadeTime;		///< seconds the haze and light shafts take to follow a sudden change of weather or light (0 = at once)
+		float	VolumetricLightRainGlow;		///< how much stronger haze and light shafts are after rain (0 = off, 1 = default, up to 2)
+		float	VolumetricLightDawnMist;		///< how thick the mist in valleys around sunrise is (0 = off, 1 = default, up to 2)
 		// Runs the post chain as a 3-buffer rotation instead of copying through the render target
 		// between effects. Removes nearly every full-screen FP16 StretchRect in the chain.
 		// Default ON - the legacy path is left byte-identical so this can still be A/B'd in game.
@@ -315,6 +322,7 @@ struct SettingsMainStruct {
 		UInt8	LogSunShadowStealth;	// logs the player sun shadow probe about once a second
 		UInt8	LogWetActors;			// logs player and nearest-NPC wetness about once a second
 		UInt8	LightMergeDebug;		///< 1 logs per-frame light cost for 300 frames after each load or cell change
+		UInt8	ValleyMistDebug;		///< 1 logs the valley mist map and strength, 2 also forces full mist
 	};
 
 	/// Native HDR10 output through DXVK's swapchain extension (Hdr10Output.cpp); DXVK only.
@@ -346,6 +354,10 @@ struct SettingsMainStruct {
 	HDR10Struct					HDR10;
 	DevelopStruct				Develop;
 };
+
+/// Most point lights that can cast shadows at once: one cube map, one sampler in ShadowsPoint.fx and one
+/// component of the per-slot luminance constants each. ShadowsPoint.fx has no sampler register left for more.
+static const int PointShadowLightMax = 12;
 
 struct SettingsShadowStruct {
 	typedef std::vector<UInt32> ExcludedFormsList;
@@ -383,6 +395,7 @@ struct SettingsShadowStruct {
 		int					DynamicTreesFarInterval;	// [Exteriors] DynamicTreesFarInterval: redraw the far map's trees every Nth frame (1..8)
 		bool				InstanceDynamicTrees;	// [Exteriors] InstanceDynamicTrees: batch repeated tree meshes in the dynamic-tree composites
 		float				FadeTime;				// [Exteriors] FadeTime: static-map crossfade seconds (0 = off)
+		float				DarknessFadeTime;		// [Exteriors] DarknessFadeTime: seconds to follow a change of darkness with the weather (0 = at once)
 		bool                UsePostProcessing;
 		bool				SunShadowStealth;		// [Exteriors] SunShadowStealth: sun shadow lowers the player's light level
 		bool				IsPlayerInSunShadow;	// [Exteriors] IsPlayerInSunShadow: run the player sun shadow probe for the OBSE command
@@ -404,8 +417,18 @@ struct SettingsShadowStruct {
 		ExcludedFormsList	ExcludedForms;
 	};
 
+	/// [FarTerrain]: the shadow map of the distant landscape, read by the VolumetricLight and
+	/// ShadowsExteriors effects.
+	struct FarTerrainStruct {
+		float				Strength;			// share of the haze's light that distant mountains block, 0..1 (0 = off)
+		float				GroundStrength;		// strength of the shadows distant land casts on itself, 0..1 (0 = off)
+		int					ShadowMapSize;		// pixels; 0 = never created. Read at startup only
+		float				ShadowMapRadius;	// game units covered on each side of the player
+		float				FadeTime;			// seconds to blend over to an updated map (0 = at once)
+	};
+
 	// Unified point-light shadow settings: one section governing both interiors and exteriors
-	// (the point system behaves identically in both — no weather tiers, no per-location profiles).
+	// (the point system behaves identically in both apart from the light count — no weather tiers).
 	struct PointStruct {
 		FormsStruct			Forms;
 		bool				Enabled;
@@ -413,13 +436,15 @@ struct SettingsShadowStruct {
 		bool				AlphaEnabled;
 		bool				TorchesCastShadows;
 		int					ShadowCubeMapSize;
-		int					LightCount;			// active cube-map lights, clamped 1..PointLightMax(4)
+		int					LightCountInt;		// active cube-map lights in interiors, clamped 1..PointShadowLightMax
+		int					LightCountExt;		// active cube-map lights in exteriors, clamped 1..PointShadowLightMax
 		float				LightRadiusMin;		// candidate light radius bounds (NiPointLight::Spec.r)
 		float				LightRadiusMax;
 		float				MaxDistance;		// max light distance from player to cast shadows
 		float				Bias;				// depth bias in normalized cube distance (scales with light radius)
 		float				FadeTime;			// seconds a slot takes to fade its shadow in or out (0 = snap)
-		float				FogStrength;		// shadow strength multiplier under full volumetric fog (1 = unchanged, 0 = none)
+		float				Strength;			// fraction of a lamp's own light its shadow removes, 0..1 (above 1 would remove other lights' share)
+		float				FogStrength;		// multiplies Strength under full volumetric fog (1 = unchanged, 0 = none)
 		bool				UseInstancing;		// [Point] UseInstancing: draw a cube face's repeated opaque meshes in one call each
 		bool				ViewCull;			// [Point] ViewCull: cubes rebaked every frame skip casters whose shadow cannot reach the view
 		bool				ActorsEveryFrame;	// [Point] ActorsEveryFrame: rebake every cube with an actor in reach each frame
@@ -429,11 +454,12 @@ struct SettingsShadowStruct {
 	ExteriorsStruct		Exteriors;
 	PointStruct			Point;
 
-	// Weather-driven darkness tiers for exterior sun shadows: ExteriorsAlt = cloudy, ExteriorsPrecip = rainy/snowy.
+	// Weather-driven darkness tiers for exterior sun shadows: ExteriorsAlt = overcast, ExteriorsPrecip = rainy/snowy.
 	// Full ExteriorsStruct copies (not just a Darkness float) so SelectExteriorShadowSettings can swap the
 	// whole config in one call; only .Darkness differs from the base Exteriors struct.
 	ExteriorsStruct		ExteriorsAlt;
 	ExteriorsStruct		ExteriorsPrecip;
+	FarTerrainStruct	FarTerrain;
 };
 
 struct SettingsWaterStruct {
@@ -735,49 +761,6 @@ struct SettingsVolumetricFogStruct {
 	float MaxDistance;
 };
 
-struct SettingsVolumetricLightStruct {
-	float baseSunriseR;
-	float baseSunriseG;
-	float baseSunriseB;
-	float baseMiddayR;
-	float baseMiddayG;
-	float baseMiddayB;
-	float baseSunsetR;
-	float baseSunsetG;
-	float baseSunsetB;
-	float baseNightR;
-	float baseNightG;
-	float baseNightB;
-	float baseDistance;
-
-	float accumSunriseR;
-	float accumSunriseG;
-	float accumSunriseB;
-	float accumMiddayR;
-	float accumMiddayG;
-	float accumMiddayB;
-	float accumSunsetR;
-	float accumSunsetG;
-	float accumSunsetB;
-	float accumNightR;
-	float accumNightG;
-	float accumNightB;
-	float accumDistanceMax;
-	float accumDistanceMin;
-	float accumHeightMax;
-	float accumHeightMin;
-	float accumCutOff;
-
-	float fogPower;
-	float sunScatterR;
-	float sunScatterB;
-	float sunScatterG;
-
-	float blurDistance;
-	float randomizer;
-	float animatedFogToggle;
-};
-
 struct SettingsWeatherStruct {
 	char					LowerLayer[80];
 	char					UpperLayer[80];
@@ -826,7 +809,13 @@ public:
 	SettingsBloomStruct*			GetSettingsBloom(const char* PlayerLocation);
 	SettingsMotionBlurStruct*		GetSettingsMotionBlur(const char* Section);
 	SettingsWeatherStruct*			GetSettingsWeather(const char* WeatherName);
+	/// The section of VolumetricLight.ini named WeatherName, or NULL if it has none.
 	SettingsVolumetricLightStruct*  GetSettingsVolumetricLight(const char* WeatherName);
+	/// Settings Weather uses: its own section, else worked out from the closest basic weather and its own
+	/// current colours, else [Default].
+	SettingsVolumetricLightStruct	ResolveSettingsVolumetricLight(TESWeather* Weather);
+	/// Name of the basic weather (an INI section such as "Clear") closest to Weather, judged by its own look.
+	const char*				MatchBasicWeather(TESWeather* Weather);
 	void							SetSettingsWeather(TESWeather* Weather);
 	SettingsWeatherStruct*			CreateSettingsWeather(const char* WeatherName);
 

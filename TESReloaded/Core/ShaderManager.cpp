@@ -15,6 +15,9 @@
 #include "RainProbe.h"
 #include "WetActors.h"
 #include "BarkParallax.h"
+#include "StateTransition.h"
+#include "RainMemory.h"
+#include "ValleyMist.h"
 #define EFFECTQUADFORMAT D3DFVF_XYZ | D3DFVF_TEX1
 
 #if defined(NEWVEGAS)
@@ -261,6 +264,20 @@ ShaderProgram::~ShaderProgram() {
 
 }
 
+// The element of Values a constant named Prefix + number refers to (the bare Prefix is element 0), or
+// NULL when Name is not one of them.
+template <size_t Count>
+static D3DXVECTOR4* NumberedConstant(LPCSTR Name, LPCSTR Prefix, D3DXVECTOR4 (&Values)[Count]) {
+
+	size_t Length = strlen(Prefix);
+	if (strncmp(Name, Prefix, Length)) return NULL;
+	if (!Name[Length]) return &Values[0];
+	char* End;
+	unsigned long Element = strtoul(Name + Length, &End, 10);
+	return (End != Name + Length && !*End && Element < Count) ? &Values[Element] : NULL;
+
+}
+
 bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 
 	if (!strcmp(Name, "TESR_Tick"))
@@ -341,24 +358,22 @@ bool ShaderProgram::SetConstantTableValue1(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCameraToLightPrev[1];
 	else if (!strcmp(Name, "TESR_ShadowFadeData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowFadeData;
+	else if (!strcmp(Name, "TESR_FarTerrainShadowTransform"))
+		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.FarTerrainTransform;
+	else if (!strcmp(Name, "TESR_FarTerrainShadowTransformPrev"))
+		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.FarTerrainTransformPrev;
+	else if (!strcmp(Name, "TESR_FarTerrainShadowData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.FarTerrainData;
 	else if (!strcmp(Name, "TESR_PointLightPosition"))
 		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.PointLights.LightPosition;
 	else if (!strcmp(Name, "TESR_PointLightColor"))
 		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.PointLights.LightColor;
 	else if (!strcmp(Name, "TESR_ShadowCubeMapLightPosition"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowCubeMapLightPosition;
-	else if (!strcmp(Name, "TESR_ShadowLightPosition"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition;
-	else if (!strcmp(Name, "TESR_ShadowLightPosition0"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[0];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition1"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[1];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition2"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[2];
-	else if (!strcmp(Name, "TESR_ShadowLightPosition3"))
-		FloatShaderValues[Index].Value = (D3DXVECTOR4*)&TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition[3];
-	else if (!strcmp(Name, "TESR_ShadowLightLuminance"))
-		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance;
+	else if (D3DXVECTOR4* LightPosition = NumberedConstant(Name, "TESR_ShadowLightPosition", TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightPosition))
+		FloatShaderValues[Index].Value = LightPosition;
+	else if (D3DXVECTOR4* LightLuminance = NumberedConstant(Name, "TESR_ShadowLightLuminance", TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance))
+		FloatShaderValues[Index].Value = LightLuminance;
 	else if (!strcmp(Name, "TESR_ShadowBiasDeferred"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowMap.ShadowBiasDeferred;
 	else if (!strcmp(Name, "TESR_ShadowBiasAdaptive"))
@@ -485,8 +500,10 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.PointData;
 	else if (!strcmp(Name, "TESR_ShadowApplyData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ApplyData;
-	else if (!strcmp(Name, "TESR_ShadowSlotLuminance"))
-		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance;
+	else if (D3DXVECTOR4* SlotLuminance = NumberedConstant(Name, "TESR_ShadowSlotLuminance", TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance))
+		FloatShaderValues[Index].Value = SlotLuminance;
+	else if (D3DXVECTOR4* SlotRadius = NumberedConstant(Name, "TESR_ShadowSlotRadius", TheShaderManager->ShaderConst.ShadowPoint.SlotRadius))
+		FloatShaderValues[Index].Value = SlotRadius;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BaseLight;
 	else if (!strcmp(Name, "TESR_ShadowDirLight"))
@@ -511,6 +528,16 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.VolumetricLight.data5;
 	else if (!strcmp(Name, "TESR_VolumetricLightData6"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.VolumetricLight.data6;
+	else if (!strcmp(Name, "TESR_ValleyMistData"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Data;
+	else if (!strcmp(Name, "TESR_ValleyMistWindow"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Window;
+	else if (!strcmp(Name, "TESR_ValleyMistWindowPrev"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.WindowPrev;
+	else if (!strcmp(Name, "TESR_ValleyMistShade"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Shade;
+	else if (!strcmp(Name, "TESR_ValleyMistLight"))
+		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ValleyMist.Light;
 	else if (!strcmp(Name, "TESR_SpecularData"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.Specular.SpecularData;
 	else if (!strcmp(Name, "TESR_TAAData"))
@@ -1236,6 +1263,7 @@ ShaderManager::ShaderManager() {
 	InMainScenePass = false;
 	GrassCollisionSourceCount = 0;
 	EffectVertex = NULL;
+	BlendedBaseDepthTexture = NULL;
 	ShellMaskTexture = NULL;
 	ShellFlattenDepthSurface = NULL;
 	ShellFlattenPreWaterSurface = NULL;
@@ -1281,6 +1309,8 @@ ShaderManager::ShaderManager() {
 	SharpeningEffect = NULL;
 	VolumetricFogEffect = NULL;
 	VolumetricLightEffect = NULL;
+	ValleyMistMapEffect = NULL;
+	ValleyMistEffect = NULL;
 	RainEffect = NULL;
 	SnowEffect = NULL;
 	ShadowsExteriorsEffect = NULL;
@@ -1816,7 +1846,24 @@ float ShaderManager::UpdateExteriorLighting(ShaderConstants& ShaderConst, TESWea
 	return dayPercent;
 }
 
-void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct& InteriorLighting, bool& isFullyInitialized, int& InitFrameCount) {
+/// Returns the ambient light scale configured for the interior's music type (Default, Public or Dungeon).
+static float GetInteriorDimmerCoeff(TESObjectCELL* Cell) {
+	const SettingsMainStruct::MainStruct& Settings = TheSettingManager->SettingsMain.Main;
+
+#if defined(OBLIVION)
+	ExtraCellMusicType* Music = (ExtraCellMusicType*)Cell->extraDataList.GetExtraData(BSExtraData::ExtraDataType::kExtraData_CellMusicType);
+
+	if (Music) {
+		switch (Music->musicType) {
+			case ExtraCellMusicType::kMusicType_Public:		return Settings.InteriorDimmerCoeffPublic;
+			case ExtraCellMusicType::kMusicType_Dungeon:	return Settings.InteriorDimmerCoeffDungeon;
+		}
+	}
+#endif
+	return Settings.InteriorDimmerCoeffDefault;
+}
+
+void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObjectCELL* currentCell, ShaderConstants::SimpleLightingStruct* InteriorLighting, bool& isFullyInitialized, int& InitFrameCount) {
 	ShaderConst.SunDir.w = 0.0f;
 	ShaderConst.MasserDir.w = 0.0f;
 	ShaderConst.SecundaDir.w = 0.0f;
@@ -1871,12 +1918,14 @@ void ShaderManager::UpdateInteriorLighting(ShaderConstants& ShaderConst, TESObje
 
 	ShaderConst.InteriorDimmer.x = dimmer;
 
-	if (TheSettingManager->SettingsMain.Main.InteriorDimmerCoeff < 1.0f) {
-		float dimmerAdj = TheSettingManager->SettingsMain.Main.InteriorDimmerCoeff;
+	float dimmerAdj = (std::min)(GetInteriorDimmerCoeff(currentCell), 1.0f);
 
-		LightData->ambient.r = InteriorLighting.r * dimmerAdj;
-		LightData->ambient.g = InteriorLighting.g * dimmerAdj;
-		LightData->ambient.b = InteriorLighting.b * dimmerAdj;
+	// At 1 the ambient light is written once, to undo earlier dimming, and then left alone.
+	if (InteriorLighting && (dimmerAdj < 1.0f || InteriorLighting->Dimmed)) {
+		LightData->ambient.r = InteriorLighting->r * dimmerAdj;
+		LightData->ambient.g = InteriorLighting->g * dimmerAdj;
+		LightData->ambient.b = InteriorLighting->b * dimmerAdj;
+		InteriorLighting->Dimmed = dimmerAdj < 1.0f;
 	}
 }
 
@@ -2503,16 +2552,61 @@ void ShaderManager::UpdateTAA(ShaderConstants& ShaderConst, int& jitterIndex, co
 	}
 }
 
-void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent) {
-	SettingsVolumetricLightStruct* currentSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)currentWeather)->EditorName);
-	SettingsVolumetricLightStruct* previousSettings;
+RainMemory& TheRainMemory() {
+	static RainMemory Memory;
+	return Memory;
+}
+
+/// 1 for weathers in which the light glows after rain, else 0.
+static float RainGlowShare(TESWeather* Weather) {
+	const char* Basic = TheSettingManager->MatchBasicWeather(Weather);
+	return !strcmp(Basic, "Clear") || !strcmp(Basic, "Cloudy") ? 1.0f : 0.0f;
+}
+
+/// Strengthens the haze, the light shafts and the sky glow after rain. Light is the share of the glow that
+/// the sun or moon allows.
+static void ApplyRainGlow(ShaderConstants& ShaderConst, TESWeather* CurrentWeather, TESWeather* PreviousWeather, float WeatherPercent, float Light) {
+	float Glow = TheRainMemory().Glow();
+	if (Glow <= 0.0f) return;
+	float Current = RainGlowShare(CurrentWeather);
+	float WeatherShare = PreviousWeather ? std::lerp(RainGlowShare(PreviousWeather), Current, WeatherPercent) : Current;
+	float Factor = GlowFactor(Glow, WeatherShare, Light, TheSettingManager->SettingsMain.Main.VolumetricLightRainGlow);
+	D3DXVECTOR4* Colors[] = { &ShaderConst.VolumetricLight.data1, &ShaderConst.VolumetricLight.data2, &ShaderConst.VolumetricLight.data6 };
+	for (D3DXVECTOR4* Color : Colors) {
+		Color->x *= Factor;
+		Color->y *= Factor;
+		Color->z *= Factor;
+	}
+}
+
+void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeather* currentWeather, TESWeather* previousWeather, float weatherPercent, float dayPercent, TESClimate* currentClimate) {
+	SettingsVolumetricLightStruct currentResolved = TheSettingManager->ResolveSettingsVolumetricLight(currentWeather);
+	SettingsVolumetricLightStruct previousResolved = previousWeather ? TheSettingManager->ResolveSettingsVolumetricLight(previousWeather) : currentResolved;
+	SettingsVolumetricLightStruct* currentSettings = &currentResolved;
+	SettingsVolumetricLightStruct* previousSettings = &previousResolved;
+
+	bool hasSun = true, hasMoon = true;
+#if defined(OBLIVION)
+	if (currentClimate) {
+		hasSun = VolumetricLightWeatherMath::HasSun(currentClimate->sun.ddsPath.m_data);
+		hasMoon = VolumetricLightWeatherMath::HasMasser(currentClimate->phaseLength);
+	}
+#endif
+	if (!hasSun && !hasMoon) {
+		VolumetricLightWeatherMath::MakeUnlit(currentResolved);
+		VolumetricLightWeatherMath::MakeUnlit(previousResolved);
+		dayPercent = 0.0f;
+	}
+	else {
+		dayPercent = VolumetricLightWeatherMath::NightBlend(hasMoon, dayPercent, ShaderConst.Shadow.Data.y);
+	}
+	if (!hasSun) {
+		currentResolved.sunScatterR = currentResolved.sunScatterG = currentResolved.sunScatterB = 0.0f;
+		previousResolved.sunScatterR = previousResolved.sunScatterG = previousResolved.sunScatterB = 0.0f;
+	}
 
 	ShaderConstants::VolumetricLightStruct currentValues;
 	ShaderConstants::VolumetricLightStruct previousValues;
-
-	if (currentSettings == NULL) {
-		currentSettings = TheSettingManager->GetSettingsVolumetricLight("Default");
-	}
 
 	if (!TheShaderManager->modifiersInitialzed) {
 		TheShaderManager->SetVolumetricLightModifiers(currentSettings);
@@ -2523,21 +2617,11 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	}
 
 	if (previousWeather == NULL) {
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)currentWeather)->EditorName);
 		TheShaderManager->modifiersSet = false;
 	}
-	else {
-		//we suspect the weather has changed, here we can determine the random modifier of the next (current) weather
-		//set the random Modifer before first transition
-		//if modifiers not set
-		if (!TheShaderManager->modifiersSet) {
-			TheShaderManager->SetVolumetricLightModifiers(currentSettings);
-		}
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight(((TESWeatherEx*)previousWeather)->EditorName);
-	}
-
-	if (previousSettings == NULL) {
-		previousSettings = TheSettingManager->GetSettingsVolumetricLight("Default");
+	else if (!TheShaderManager->modifiersSet) {
+		// The weather has just started to change: pick the random strength of the new one.
+		TheShaderManager->SetVolumetricLightModifiers(currentSettings);
 	}
 
 	if (ShaderConst.DayPhase < 2) {
@@ -2586,19 +2670,17 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	}
 
 	if (dayPercent < 1.0f) {
-		float phaseModifier = 1;
-		if (ShaderConst.MoonPhaseCoeff == 0.0f) {
-			phaseModifier = 0;
-		}
+		float phaseModifier = VolumetricLightWeatherMath::NightMistFactor(hasMoon, ShaderConst.MoonPhaseCoeff);
+		float moonGlow = hasMoon ? 0.3f * phaseModifier : 0.0f;
 		currentValues.data1.x = std::lerp(currentSettings->accumNightR * phaseModifier, currentValues.data1.x, dayPercent);
 		currentValues.data1.y = std::lerp(currentSettings->accumNightG * phaseModifier, currentValues.data1.y, dayPercent);
 		currentValues.data1.z = std::lerp(currentSettings->accumNightB * phaseModifier, currentValues.data1.z, dayPercent);
 		currentValues.data2.x = std::lerp(currentSettings->baseNightR, currentValues.data2.x, dayPercent);
 		currentValues.data2.y = std::lerp(currentSettings->baseNightG, currentValues.data2.y, dayPercent);
 		currentValues.data2.z = std::lerp(currentSettings->baseNightB, currentValues.data2.z, dayPercent);
-		currentValues.data6.x = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterR, dayPercent);
-		currentValues.data6.y = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterG, dayPercent);
-		currentValues.data6.z = std::lerp(0.3f * phaseModifier, currentSettings->sunScatterB, dayPercent);
+		currentValues.data6.x = std::lerp(moonGlow, currentSettings->sunScatterR, dayPercent);
+		currentValues.data6.y = std::lerp(moonGlow, currentSettings->sunScatterG, dayPercent);
+		currentValues.data6.z = std::lerp(moonGlow, currentSettings->sunScatterB, dayPercent);
 
 		previousValues.data1.x = std::lerp(previousSettings->accumNightR * phaseModifier, previousValues.data1.x, dayPercent);
 		previousValues.data1.y = std::lerp(previousSettings->accumNightG * phaseModifier, previousValues.data1.y, dayPercent);
@@ -2606,9 +2688,9 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 		previousValues.data2.x = std::lerp(previousSettings->baseNightR, previousValues.data2.x, dayPercent);
 		previousValues.data2.y = std::lerp(previousSettings->baseNightG, previousValues.data2.y, dayPercent);
 		previousValues.data2.z = std::lerp(previousSettings->baseNightB, previousValues.data2.z, dayPercent);
-		previousValues.data6.x = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterR, dayPercent);
-		previousValues.data6.y = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterG, dayPercent);
-		previousValues.data6.z = std::lerp(0.3f * phaseModifier, previousSettings->sunScatterB, dayPercent);
+		previousValues.data6.x = std::lerp(moonGlow, previousSettings->sunScatterR, dayPercent);
+		previousValues.data6.y = std::lerp(moonGlow, previousSettings->sunScatterG, dayPercent);
+		previousValues.data6.z = std::lerp(moonGlow, previousSettings->sunScatterB, dayPercent);
 	}
 
 	ShaderConst.VolumetricLight.data1.x = std::lerp(previousValues.data1.x * TheShaderManager->previousModifier, currentValues.data1.x * TheShaderManager->currentModifier, weatherPercent);
@@ -2621,11 +2703,11 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data2.z = std::lerp(previousValues.data2.z * TheShaderManager->previousModifier, currentValues.data2.z * TheShaderManager->currentModifier, weatherPercent);
 	ShaderConst.VolumetricLight.data2.w = std::lerp(previousSettings->baseDistance, currentSettings->baseDistance, weatherPercent);
 
+	ShaderConst.VolumetricLight.data3.x = VolumetricLightWeatherMath::ShaftFactor(hasSun, hasMoon, dayPercent);
 	ShaderConst.VolumetricLight.data3.y = std::lerp(previousSettings->accumCutOff, currentSettings->accumCutOff, weatherPercent);
 	ShaderConst.VolumetricLight.data3.z = std::lerp(previousSettings->blurDistance * (1.0f/TheShaderManager->previousModifier), currentSettings->blurDistance * (1.0f/TheShaderManager->currentModifier), weatherPercent);
 	ShaderConst.VolumetricLight.data3.w = std::lerp(TheShaderManager->previousFogHeight, TheShaderManager->currentFogHeight, weatherPercent);
 
-	ShaderConst.VolumetricLight.data4.y = std::lerp(previousSettings->animatedFogToggle, currentSettings->animatedFogToggle, weatherPercent);
 	ShaderConst.VolumetricLight.data4.x = TheSettingManager->SettingsMain.Main.VolumetricLightResolution;
 	ShaderConst.VolumetricLight.data4.z = TheRenderManager->width;
 	ShaderConst.VolumetricLight.data4.w = TheRenderManager->height;
@@ -2637,13 +2719,59 @@ void ShaderManager::UpdateVolumetricLight(ShaderConstants& ShaderConst, TESWeath
 	ShaderConst.VolumetricLight.data6.z = std::lerp(previousValues.data6.z, currentValues.data6.z, weatherPercent);
 	ShaderConst.VolumetricLight.data6.w = dayPercent;
 
-	if (weatherPercent > 0.5f) {
+	bool incoming = weatherPercent > 0.5f;
+	if (incoming)
 		ShaderConst.VolumetricLight.data4.y = std::lerp(0.0f, currentSettings->animatedFogToggle * 2, weatherPercent - .5);
-		ShaderConst.VolumetricLight.data5.x = TheShaderManager->currentWind.x;
-		ShaderConst.VolumetricLight.data5.y = TheShaderManager->currentWind.y;
-		ShaderConst.VolumetricLight.data5.z = TheShaderManager->currentWind.z;
-	} else {
+	else
 		ShaderConst.VolumetricLight.data4.y = std::lerp(previousSettings->animatedFogToggle, 0.0f, weatherPercent * 2);
+
+	ApplyRainGlow(ShaderConst, currentWeather, previousWeather, weatherPercent, LightShare(hasSun, hasMoon, dayPercent, ShaderConst.MoonPhaseCoeff, TheSettingManager->SettingsMain.Main.MoonPhaseLumFull));
+	EaseVolumetricLight(ShaderConst, incoming, hasMoon);
+}
+
+void ShaderManager::EaseVolumetricLight(ShaderConstants& ShaderConst, bool incoming, bool hasMoon) {
+	static StateTransition<18> Transition;
+	static TESWorldSpace* LastWorld = NULL;
+	static double LastMs = 0.0;
+	const float kMistHidden = 0.02f;
+
+	double NowMs = TheFrameRateManager->GetPerformance();
+	double Seconds = max(0.0, (NowMs - LastMs) / 1000.0);
+	LastMs = NowMs;
+	TESWorldSpace* World = Player->GetWorldSpace();
+	if (World != LastWorld) Transition.Reset();
+	LastWorld = World;
+
+	ShaderConstants::VolumetricLightStruct& Light = ShaderConst.VolumetricLight;
+	const D3DXVECTOR3& Wind = TheShaderManager->currentWind;
+	bool windWaits = incoming && (Light.data5.x != Wind.x || Light.data5.y != Wind.y || Light.data5.z != Wind.z);
+	bool windNow = windWaits && Transition.IsNew();
+	// A new wind moves the whole mist pattern, so the wisps fade out before it and in again after it.
+	if (windWaits && !windNow) Light.data4.y = 0.0f;
+
+	float LightDirW = ShaderConst.ShadowMap.ShadowLightDir.w;
+	float Values[18] = {
+		Light.data1.x, Light.data1.y, Light.data1.z, Light.data1.w,
+		Light.data2.x, Light.data2.y, Light.data2.z, Light.data2.w,
+		Light.data3.x, Light.data3.y, Light.data3.w, Light.data4.y, Light.data5.w,
+		Light.data6.x, Light.data6.y, Light.data6.z, Light.data6.w, LightDirW,
+	};
+	Transition.Advance(Values, Seconds, TheSettingManager->SettingsMain.Main.VolumetricLightFadeTime);
+
+	float Scale = VolumetricLightWeatherMath::LightScale(hasMoon, Values[17], LightDirW);
+	Light.data1 = D3DXVECTOR4(Values[0] * Scale, Values[1] * Scale, Values[2] * Scale, Values[3]);
+	Light.data2 = D3DXVECTOR4(Values[4], Values[5], Values[6], Values[7]);
+	Light.data3.x = Values[8];
+	Light.data3.y = Values[9];
+	Light.data3.w = Values[10];
+	Light.data4.y = Values[11];
+	Light.data5.w = Values[12];
+	Light.data6 = D3DXVECTOR4(Values[13] * Scale, Values[14] * Scale, Values[15] * Scale, Values[16]);
+
+	if (windNow || (windWaits && Values[11] < kMistHidden)) {
+		Light.data5.x = Wind.x;
+		Light.data5.y = Wind.y;
+		Light.data5.z = Wind.z;
 	}
 }
 
@@ -2708,6 +2836,7 @@ void ShaderManager::UpdateConstants() {
 		if (isExteriorLike) {
 			dayPercent = UpdateExteriorLighting(ShaderConst, currentWeather, previousWeather, weatherPercent);
 			UpdateWind(ShaderConst, currentWeather);
+			if (currentWeather) TheRainMemory().Update(TimeGlobals::GetGameDaysPassed() * 24.0 + ShaderConst.GameTime.y, currentWeather->weatherType == TESWeather::WeatherType::kType_Rainy);
 		}
 		else
 			UpdateInteriorLighting(ShaderConst, currentCell, InteriorLighting, isFullyInitialized, InitFrameCount);
@@ -2750,8 +2879,10 @@ void ShaderManager::UpdateConstants() {
 
 	UpdateTAA(ShaderConst, jitterIndex, jitterPattern);
 
-	if (TheSettingManager->SettingsMain.Effects.VolumetricLight)
-		UpdateVolumetricLight(ShaderConst, currentWeather, previousWeather, weatherPercent, dayPercent);
+	if (TheSettingManager->SettingsMain.Effects.VolumetricLight) {
+		UpdateVolumetricLight(ShaderConst, currentWeather, previousWeather, weatherPercent, dayPercent, currentClimate);
+		ValleyMist::UpdateConstants(ShaderConst);
+	}
 
 	UpdateSpecular(ShaderConst);
 }
@@ -2764,18 +2895,19 @@ void ShaderManager::SetVolumetricLightModifiers(SettingsVolumetricLightStruct* c
 	previousWind.y = currentWind.y;
 	previousWind.z = currentWind.z;
 
-	currentModifier = (rand() % (int)currentSettings->randomizer + 1) / currentSettings->randomizer;
+	int steps = VolumetricLightWeatherMath::PositiveDivisor(currentSettings->randomizer);
+	currentModifier = (rand() % steps + 1) / std::fmax(currentSettings->randomizer, 1.0f);
 	currentWind.x = ((rand() % 10 + 1) / 10.0f) * ((rand() % 2) + 1) - 1;
 	currentWind.y = ((rand() % 2) + 1) == 1 ? -1 : 1;
 	currentWind.z = ((rand() % 10 + 1) / 10.0f);
 
 	previousFogHeight = currentFogHeight;
 	int minHeight = (int)currentSettings->accumHeightMin;
-	currentFogHeight = (rand() + rand() + rand()) % ((int)currentSettings->accumHeightMax - minHeight) + minHeight;
+	currentFogHeight = (rand() + rand() + rand()) % VolumetricLightWeatherMath::PositiveDivisor(currentSettings->accumHeightMax - minHeight) + minHeight;
 
 	previousAccumDistance = currentAccumDistance;
 	int minDistance = (int)currentSettings->accumDistanceMin;
-	currentAccumDistance = (rand() * ((rand() % 10 + 1))) % ((int)currentSettings->accumDistanceMax - minDistance) + minDistance;
+	currentAccumDistance = (rand() * ((rand() % 10 + 1))) % VolumetricLightWeatherMath::PositiveDivisor(currentSettings->accumDistanceMax - minDistance) + minDistance;
 
 	modifiersSet = true;
 }
@@ -3291,6 +3423,18 @@ void ShaderManager::CreateEffect(EffectRecordType EffectType) {
 			strcat(Filename, "VolumetricLight\\VolumetricLight.fx");
 			VolumetricLightEffect = new EffectRecord();
 			TheSettingManager->SettingsMain.Effects.VolumetricLight = LoadEffect(VolumetricLightEffect, Filename, NULL);
+			if (TheSettingManager->SettingsMain.Effects.VolumetricLight) {
+				char MistFilename[MAX_PATH];
+				strcpy(MistFilename, EffectsPath);
+				strcat(MistFilename, "VolumetricLight\\ValleyMistMap.fx");
+				ValleyMistMapEffect = new EffectRecord();
+				bool MistLoaded = LoadEffect(ValleyMistMapEffect, MistFilename, NULL);
+				strcpy(MistFilename, EffectsPath);
+				strcat(MistFilename, "VolumetricLight\\ValleyMist.fx");
+				ValleyMistEffect = new EffectRecord();
+				if (!LoadEffect(ValleyMistEffect, MistFilename, NULL) || !MistLoaded)
+					Logger::Log("WARNING: the ValleyMist effects are not loaded; there is no mist in valleys. Enable CompileShaders once to build them.");
+			}
 			break;
 		case EffectRecordType_Precipitations:
 			strcat(Filename, "Precipitations\\Rain.fx");
@@ -3390,6 +3534,8 @@ void ShaderManager::DisposeEffect(EffectRecord* TheEffect) {
 	else if (TheEffect == SharpeningEffect) SharpeningEffect = NULL;
 	else if (TheEffect == VolumetricFogEffect) VolumetricFogEffect = NULL;
 	else if (TheEffect == VolumetricLightEffect) VolumetricLightEffect = NULL;
+	else if (TheEffect == ValleyMistMapEffect) ValleyMistMapEffect = NULL;
+	else if (TheEffect == ValleyMistEffect) ValleyMistEffect = NULL;
 	else if (TheEffect == RainEffect) RainEffect = NULL;
 	else if (TheEffect == SnowEffect) SnowEffect = NULL;
 	else if (TheEffect == ShadowsExteriorsEffect) ShadowsExteriorsEffect = NULL;
@@ -3641,6 +3787,8 @@ void ShaderManager::RenderEffects(IDirect3DSurface9* RenderTarget) {
 	}
 	// Real worldspaces only: BehaveLikeExterior interiors get the sun but no volumetrics.
 	if (Effects->VolumetricLight && Player->GetWorldSpace()) {
+		if (ValleyMistEffect && ValleyMist::Visible() && !IsUnderwaterEffectActive(TheRenderManager->CameraPosition.z))
+			RunEffect(ValleyMistEffect, Device, RenderTarget, true, false);
 		RunEffect(VolumetricLightEffect, Device, RenderTarget, true, false);
 	}
 	if (Effects->SMAA) {
@@ -3739,11 +3887,17 @@ void ShaderManager::RenderEffectsBeforeTonemap(IDirect3DSurface9* RenderTargetPa
 void ShaderManager::RenderEffectsAfterTonemap(IDirect3DSurface9* RenderTargetParam) {
 	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_EffectsAfterTonemap);
 	IDirect3DDevice9* Device = TheRenderManager->device;
+	DWORD ColorWrite = 15;
+
+	// The engine's get-hit effect leaves alpha writes off, and effects pass data between passes in alpha.
+	Device->GetRenderState(D3DRS_COLORWRITEENABLE, &ColorWrite);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
 	TheRenderManager->SetupSceneCamera();
 	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
 	Device->SetFVF(EFFECTQUADFORMAT);
 	Device->StretchRect(RenderTargetParam, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 	RenderEffects(RenderTargetParam);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, ColorWrite);
 	TheShaderManager->PrevWorldViewProjMatrix = TheRenderManager->WorldViewProjMatrix;
 }
 
@@ -3887,14 +4041,14 @@ static bool CanBlendIntoSurface(IDirect3DSurface9* Surface) {
 
 }
 
-// Points an effect's TESR_DepthBufferPreWater samplers at ShellDepth, for the shadow apply over the
-// near shell. Called after SetCT; the caller's state block restores the bindings.
-static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) {
+// Points an effect's samplers of Texture at Replacement, for the shadow applies that read another
+// depth. Called after SetCT; the caller's state block restores the bindings.
+static void ReplaceEffectTexture(EffectRecord* Effect, IDirect3DTexture9* Texture, IDirect3DTexture9* Replacement) {
 
 	for (UInt32 c = 0; c < Effect->TextureShaderValuesCount; c++) {
 		ShaderValue* Value = &Effect->TextureShaderValues[c];
-		if (Value->Texture && Value->Texture->Texture == TheRenderManager->DepthTexturePreWater)
-			TheRenderManager->device->SetTexture(Value->RegisterIndex, ShellDepth);
+		if (Value->Texture && Value->Texture->Texture == Texture)
+			TheRenderManager->device->SetTexture(Value->RegisterIndex, Replacement);
 	}
 
 }
@@ -3904,6 +4058,14 @@ static void BindShellDepth(EffectRecord* Effect, IDirect3DTexture9* ShellDepth) 
 static bool OutputsShadowFactor(EffectRecord* Effect) {
 
 	return Effect && Effect->Effect && Effect->Effect->GetParameterByName(NULL, "ShadowOutputsFactor") != NULL;
+
+}
+
+// True for a shadow effect that can restrict itself to blended surfaces (see ShadowMasksBlended in
+// ShadowsExteriors.fx.hlsl). A stale compiled effect would shade the whole scene a second time.
+static bool MasksBlendedSurfaces(EffectRecord* Effect) {
+
+	return OutputsShadowFactor(Effect) && Effect->Effect->GetParameterByName(NULL, "ShadowMasksBlended") != NULL;
 
 }
 
@@ -3923,7 +4085,10 @@ static bool OutputsShadowFactor(EffectRecord* Effect) {
 // pixels sit at ShellDepth.ClearDepth and pass the sky guard unchanged. The shell run never copies to
 // TESR_RenderedBuffer, which still serves the far water: CaptureShellRenderedBuffer refreshes it
 // over the shell's coverage straight after.
-void ShaderManager::RenderShadowsMidScene(bool Shell) {
+//
+// Blended surfaces that write depth (hair, thatch edges) draw after either run, so they get their own
+// (Blended): it reads a fresh resolve and skips every pixel still at BlendedBaseDepthTexture's depth.
+void ShaderManager::RenderShadowsMidScene(bool Shell, bool Blended) {
 
 	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && ShadowsExteriorsEffect && Player->GetWorldSpace();
 	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing && ShadowsPointEffect
@@ -3953,11 +4118,12 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 		if (PointMultiplies) DoPoint = false;
 		if (!DoSun && !DoPoint) { SceneRT->Release(); return; }
 	}
-	if (Shell) {
+	bool OwnDepth = Shell || Blended;
+	if (OwnDepth) {
 		// The copy path would overwrite the far water's TESR_RenderedBuffer.
-		DoSun = SunMultiplies;
-		DoPoint = PointMultiplies;
-		if ((!DoSun && !DoPoint) || !RenderManager::ShellActive || !CreateShellMask()) { SceneRT->Release(); return; }
+		DoSun = SunMultiplies && (!Blended || MasksBlendedSurfaces(ShadowsExteriorsEffect));
+		DoPoint = PointMultiplies && (!Blended || MasksBlendedSurfaces(ShadowsPointEffect));
+		if ((!DoSun && !DoPoint) || (Shell && !RenderManager::ShellActive) || !CreateShellMask()) { SceneRT->Release(); return; }
 		TheRenderManager->ResolveDepthInto(ShellMaskTexture);
 	}
 	if (!CaptureDeviceState()) { SceneRT->Release(); return; }
@@ -3981,6 +4147,7 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	// below the clear value) drops the shell's last ULPs before M, a visible unshadowed seam on surfaces
 	// crossing it. Untouched pixels read back the clear value exactly.
 	ShaderConst.ShadowPoint.ApplyData.x = Shell ? RenderManager::ShellDepth.ClearDepth : 0.9999f;
+	ShaderConst.ShadowPoint.ApplyData.y = Blended ? 1.0f : 0.0f;
 	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -4007,11 +4174,12 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 			if (!SunMultiplies) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, SunMultiplies);
 			ShadowsExteriorsEffect->SetCT();
-			if (Shell) BindShellDepth(ShadowsExteriorsEffect, ShellMaskTexture);
+			if (OwnDepth) ReplaceEffectTexture(ShadowsExteriorsEffect, TheRenderManager->DepthTexturePreWater, ShellMaskTexture);
+			if (Blended) ReplaceEffectTexture(ShadowsExteriorsEffect, TheRenderManager->DepthTexture, BlendedBaseDepthTexture);
 			ShadowsExteriorsEffect->Render(Device, SceneRT, RenderedSurface, false, NULL, !SunMultiplies);
 			InSync = !SunMultiplies;
 		}
-		if (!Shell) {
+		if (!OwnDepth) {
 			FrameProfiler::Scope ProbeScope(FrameProfiler::Buck_MidProbe);
 			// The probe writes raw visibility into its own target; blending would scale it.
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -4037,7 +4205,8 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
 			Device->SetRenderState(D3DRS_ALPHABLENDENABLE, PointMultiplies);
 			ShadowsPointEffect->SetCT();
-			if (Shell) BindShellDepth(ShadowsPointEffect, ShellMaskTexture);
+			if (OwnDepth) ReplaceEffectTexture(ShadowsPointEffect, TheRenderManager->DepthTexturePreWater, ShellMaskTexture);
+			if (Blended) ReplaceEffectTexture(ShadowsPointEffect, TheRenderManager->DepthTexture, BlendedBaseDepthTexture);
 			ShadowsPointEffect->Render(Device, SceneRT, RenderedSurface, false, Desc.MultiSampleType == D3DMULTISAMPLE_NONE ? &Region : NULL, !PointMultiplies);
 			Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
 			if (HavePrev) Device->SetScissorRect(&PrevScissor);
@@ -4045,7 +4214,7 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 		}
 	}
 	// The near water refracts TESR_RenderedBuffer, so it must hold the shadowed scene.
-	if (!InSync && !Shell) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
+	if (!InSync && !OwnDepth) Device->StretchRect(SceneRT, NULL, RenderedSurface, NULL, D3DTEXF_NONE);
 
 	FrameProfiler::Scope RestoreScope(FrameProfiler::Buck_MidRestore);
 	CachedStateBlock->Apply();
@@ -4057,6 +4226,38 @@ void ShaderManager::RenderShadowsMidScene(bool Shell) {
 	TheRenderManager->WorldViewProjMatrix = PrevWorldViewProj;
 	TheRenderManager->InvViewProjMatrix = PrevInvViewProj;
 	SceneRT->Release();
+
+}
+
+bool ShaderManager::BeginBlendedShadows() {
+
+	bool DoSun = TheSettingManager->SettingsShadows.Exteriors.UsePostProcessing && Player->GetWorldSpace() && MasksBlendedSurfaces(ShadowsExteriorsEffect);
+	bool DoPoint = TheSettingManager->SettingsShadows.Point.UsePostProcessing
+		&& TheShadowManager && TheShadowManager->PointSlotsShaded > 0 && MasksBlendedSurfaces(ShadowsPointEffect);
+	if (!DoSun && !DoPoint) return false;
+
+	if (!BlendedBaseDepthTexture) {
+		static bool Failed = false;
+		if (Failed) return false;
+		// Must match the depth textures ResolveDepthInto already writes (see CreateShellMask).
+		if (FAILED(TheRenderManager->device->CreateTexture(TheRenderManager->width, TheRenderManager->height, 1, D3DUSAGE_DEPTHSTENCIL, (D3DFORMAT)MAKEFOURCC('I','N','T','Z'), D3DPOOL_DEFAULT, &BlendedBaseDepthTexture, NULL))) {
+			Failed = true;
+			Logger::Log("ERROR: Cannot create the blended surface depth buffer. Hair and other blended surfaces receive no shadows.");
+			return false;
+		}
+		if (!TheRenderManager->RESZ) NvAPI_D3D9_RegisterResource(BlendedBaseDepthTexture);
+	}
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	TheRenderManager->ResolveDepthInto(BlendedBaseDepthTexture);
+	return true;
+
+}
+
+void ShaderManager::EndBlendedShadows() {
+
+	FrameProfiler::Scope MidScope(FrameProfiler::Buck_MidAlpha);
+	FrameProfiler::GpuShaderSegment(NULL, "(blended shadows)", "-", FrameProfiler::Seg_MidScene);
+	RenderShadowsMidScene(RenderManager::CurrentPass == RenderManager::PassNear, true);
 
 }
 
@@ -4077,6 +4278,24 @@ void ShaderManager::RenderBeforeSortedAlpha() {
 		PreWaterDepthBufferFilled = true;
 	}
 	AOMidSceneApplied = RenderAmbientOcclusionMidScene();
+
+}
+
+void ShaderManager::SetFullScreenPassState() {
+
+	IDirect3DDevice9* Device = TheRenderManager->device;
+	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
+	Device->SetFVF(EFFECTQUADFORMAT);
 
 }
 
@@ -4113,18 +4332,7 @@ bool ShaderManager::RenderAmbientOcclusionMidScene() {
 	D3DXMATRIX PrevWorldViewProj = TheRenderManager->WorldViewProjMatrix;
 	D3DXMATRIX PrevInvViewProj = TheRenderManager->InvViewProjMatrix;
 	TheRenderManager->SetupSceneCamera();
-	Device->SetRenderState(D3DRS_ZENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
-	Device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
-	Device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
-	Device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
-	Device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-	Device->SetRenderState(D3DRS_FOGENABLE, FALSE);
-	Device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-	Device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
-	Device->SetStreamSource(0, EffectVertex, 0, sizeof(EffectQuad));
-	Device->SetFVF(EFFECTQUADFORMAT);
+	SetFullScreenPassState();
 
 	bool Rendered = RenderAmbientOcclusionTemporal(Device, SceneRT, true);
 
@@ -4667,12 +4875,11 @@ void ShaderManager::LoadEffectSettings() {
 				sls.g = LightData->ambient.g;
 				sls.b = LightData->ambient.b;
 				sls.a = LightData->ambient.a;
+				sls.Dimmed = false;
 				ShaderConst.InteriorLighting.emplace(currentCell->GetEditorName(), sls);
 			}
 
-			InteriorLighting.r = ShaderConst.InteriorLighting[currentCell->GetEditorName()].r;
-			InteriorLighting.g = ShaderConst.InteriorLighting[currentCell->GetEditorName()].g;
-			InteriorLighting.b = ShaderConst.InteriorLighting[currentCell->GetEditorName()].b;
+			InteriorLighting = &ShaderConst.InteriorLighting[currentCell->GetEditorName()];
 		}
 
 }
@@ -4846,6 +5053,8 @@ void ShaderManager::SwitchShaderStatus(const char* Name) {
 		Value = !Effects->VolumetricLight;
 		Effects->VolumetricLight = Value;
 		DisposeEffect(VolumetricLightEffect);
+		DisposeEffect(ValleyMistMapEffect);
+		DisposeEffect(ValleyMistEffect);
 		if (Value) CreateEffect(EffectRecordType_VolumetricLight);
 	}
 	else if (!strcmp(Name, "ShadowsExteriors")) {

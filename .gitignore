@@ -23,3 +23,5 @@ ScreenShot*.png
 
 compile_commands.json
 .cache/
+
+.cto-toolkit/

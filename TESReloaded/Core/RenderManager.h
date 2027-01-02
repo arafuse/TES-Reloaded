@@ -57,6 +57,9 @@ public:
 	/// A depth-writing actor base-pass pixel shader whose override outputs the actor's smooth normal on
 	/// COLOR1 (ActorNormal.hlsl). By name only, like isPOMShadowWriter.
 	bool					isActorNormalWriter;
+	/// The distant (LOD) water pixel shader, whose override marks its pixels on COLOR1 so that ShadowsExteriors
+	/// leaves them out of the far-terrain shadow. By name only, like isPOMShadowWriter.
+	bool					isDistantWaterWriter;
 	/// The bark pass this pixel shader draws when the vertex shader's matches, or BarkPass_None.
 	BarkPass				Bark;
 };

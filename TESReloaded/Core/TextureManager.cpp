@@ -1,4 +1,6 @@
 #include "GrassTrail.h"
+#include "FarTerrainShadow.h"
+#include "ValleyMist.h"
 #define WordSampler2D "sampler2D"
 #define WordSampler3D "sampler3D"
 #define WordSamplerCUBE "samplerCU"
@@ -60,6 +62,21 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 		case TextureRecordType_ShadowMapBufferFar:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapFar];
 			break;
+		case TextureRecordType_FarTerrainShadowMap:
+			Texture = FarTerrainShadow::Texture();
+			break;
+		case TextureRecordType_FarTerrainShadowMapPrev:
+			Texture = FarTerrainShadow::PreviousTexture();
+			break;
+		case TextureRecordType_ValleyMistMap:
+			Texture = ValleyMist::Texture();
+			break;
+		case TextureRecordType_ValleyMistMapPrev:
+			Texture = ValleyMist::PreviousTexture();
+			break;
+		case TextureRecordType_ValleyMistNoise:
+			Texture = ValleyMist::NoiseTexture();
+			break;
 		case TextureRecordType_OrthoMapBuffer:
 			Texture = TheShadowManager->ShadowMapTexture[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 			break;
@@ -71,18 +88,6 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 			break;
 		case TextureRecordType_ShadowMapBufferFarPrev:
 			Texture = TheShadowManager->ShadowMapTexturePrev[1];
-			break;
-		case TextureRecordType_ShadowCubeMapBuffer0:
-			Texture = TheShadowManager->ShadowCubeMapTexture[0];
-			break;
-		case TextureRecordType_ShadowCubeMapBuffer1:
-			Texture = TheShadowManager->ShadowCubeMapTexture[1];
-			break;
-		case TextureRecordType_ShadowCubeMapBuffer2:
-			Texture = TheShadowManager->ShadowCubeMapTexture[2];
-			break;
-		case TextureRecordType_ShadowCubeMapBuffer3:
-			Texture = TheShadowManager->ShadowCubeMapTexture[3];
 			break;
 		case TextureRecordType_POMDepthBuffer:
 			Texture = TheShaderManager->POMDepthTexture;
@@ -101,6 +106,10 @@ bool TextureRecord::LoadTexture(TextureRecordType Type, const char* Filename) {
 			break;
 		case TextureRecordType_GrassTrailFarShrub:
 			Texture = GrassTrail::FarShrubTexture();
+			break;
+		default:
+			if (Type >= TextureRecordType_ShadowCubeMapBuffer0 && Type <= TextureRecordType_ShadowCubeMapBufferLast)
+				Texture = TheShadowManager->ShadowCubeMapTexture[Type - TextureRecordType_ShadowCubeMapBuffer0];
 			break;
 	}	
 	return true;
@@ -308,6 +317,43 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 						strcpy(Filename, WordShadowMapBufferSkin);
 					}
 				}
+				// Before WordFarTerrainShadowMap, which is a prefix of it.
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordFarTerrainShadowMapPrev);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_FarTerrainShadowMapPrev;
+						strcpy(Filename, WordFarTerrainShadowMapPrev);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordFarTerrainShadowMap);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_FarTerrainShadowMap;
+						strcpy(Filename, WordFarTerrainShadowMap);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistNoise);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistNoise;
+						strcpy(Filename, WordValleyMistNoise);
+					}
+				}
+				// Before WordValleyMistMap, which is a prefix of it.
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistMapPrev);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistMapPrev;
+						strcpy(Filename, WordValleyMistMapPrev);
+					}
+				}
+				if (!Type) {
+					SamplerParser = strstr(Sampler, WordValleyMistMap);
+					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
+						Type = TextureRecordType_ValleyMistMap;
+						strcpy(Filename, WordValleyMistMap);
+					}
+				}
 				if (!Type) {
 					SamplerParser = strstr(Sampler, WordOrthoMapBuffer);
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
@@ -315,32 +361,14 @@ TextureRecord* TextureManager::LoadTexture(const char* ShaderSource, UInt32 Regi
 						strcpy(Filename, WordOrthoMapBuffer);
 					}
 				}
-				if (!Type) {
-					SamplerParser = strstr(Sampler, WordShadowCubeMapBuffer0);
+				// Highest slot first: strstr matches prefixes, so "...Buffer1" would claim "...Buffer10".
+				for (int Slot = PointShadowLightMax - 1; Slot >= 0 && !Type; Slot--) {
+					char WordCubeMap[40];
+					sprintf_s(WordCubeMap, "%s%d", WordShadowCubeMapBuffer, Slot);
+					SamplerParser = strstr(Sampler, WordCubeMap);
 					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
-						Type = TextureRecordType_ShadowCubeMapBuffer0;
-						strcpy(Filename, WordShadowCubeMapBuffer0);
-					}
-				}
-				if (!Type) {
-					SamplerParser = strstr(Sampler, WordShadowCubeMapBuffer1);
-					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
-						Type = TextureRecordType_ShadowCubeMapBuffer1;
-						strcpy(Filename, WordShadowCubeMapBuffer1);
-					}
-				}
-				if (!Type) {
-					SamplerParser = strstr(Sampler, WordShadowCubeMapBuffer2);
-					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
-						Type = TextureRecordType_ShadowCubeMapBuffer2;
-						strcpy(Filename, WordShadowCubeMapBuffer2);
-					}
-				}
-				if (!Type) {
-					SamplerParser = strstr(Sampler, WordShadowCubeMapBuffer3);
-					if (SamplerParser && SamplerParser < strstr(Sampler, WordSamplerDelimeter)) {
-						Type = TextureRecordType_ShadowCubeMapBuffer3;
-						strcpy(Filename, WordShadowCubeMapBuffer3);
+						Type = (TextureRecordType)(TextureRecordType_ShadowCubeMapBuffer0 + Slot);
+						strcpy(Filename, WordCubeMap);
 					}
 				}
 				if (!Type) {

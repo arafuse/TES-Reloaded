@@ -21,7 +21,20 @@ land there; they write no depth, so any image-space darkening applied later outl
 main pass (`InMainScenePass`, latch `SortedAlphaReached`). It first runs the shadow fallback when no
 near-water draw fired the apply (interiors), then `RenderAmbientOcclusionMidScene`. The end-of-far-pass
 fallback in `TrackRenderObject` still covers frames where the hook never fires. In the near shell the same hook
-runs only the shell's shadow apply (`ApplyShellShadows`), so blended hair is unshadowed there as in the far pass.
+runs only the shell's shadow apply (`ApplyShellShadows`).
+
+**Blended surfaces that write depth** (nearly all vanilla hair; farmhouse `ThatchEdge.dds` fringes, which are
+blend-only with no alpha test) also sit in the sorted lists, so both applies miss them. `RenderShadowedBlends`
+(RenderHook.cpp) splits each list: those surfaces draw first, `RenderShadowsMidScene(Shell, Blended = true)`
+shades only pixels nearer than the depth snapshot taken before them, then mist and particles draw on top.
+- Picked by `IsShadowedBlend`: SRCALPHA/INVSRCALPHA, depth write, a lighting shader property at alpha 1; decals,
+  refraction and fading objects are left out.
+- The engine's `SetAlpha` (0x77F8B0) turns the alpha test off for blend-only meshes, so transparent texels write
+  depth; the split forces ref 10, on the depth-writing pass only (the additive passes' alpha is not opacity).
+- The list: +0x20 count, +0x28 items, +0x2C depths, drawn from the last index down; +0x58 count of grouped
+  geometry, held back for the second half.
+- Limits: a partly transparent texel darkens what shows through it by the same factor (glass in shadow), and mist
+  behind a soft edge is lost there. Needs effects compiled with `ShadowMasksBlended`; stale ones skip it.
 
 **Mid-scene AO facts:**
 - Temporal AO only (`TemporalEnabled = 1`); the legacy effect still runs in the chain and still

@@ -81,8 +81,9 @@ float4 BloomPass(VSOUT IN) : COLOR0
 
     Color *= TESR_BloomData.y / (TESR_BloomData.x + 0.001);
     Color *= (1 + (Color / (TESR_BloomData.z * TESR_BloomData.z)));
-    Color -= 5;
-    Color /= (10 + max(Color, 0));
+    // The render targets are floating point: an unclamped negative would darken the scene in CombinePass.
+    Color = max(Color - 5, 0);
+    Color /= (10 + Color);
 
     return float4(Color, 1);
 }

@@ -64,6 +64,13 @@ void SplitString(const std::string& S, char D, std::vector<std::string>& Values)
 
 }
 
+/// The loaded weather with this editor ID, or NULL.
+static TESWeather* FindWeather(const char* EditorName) {
+	for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr)
+		if (!strcmp(EditorName, ((TESWeatherEx*)Itr.Get())->EditorName)) return Itr.Get();
+	return NULL;
+}
+
 /// Lists a vector setting in the menu as its three components, Name + "X" / "Y" / "Z".
 static void AddMenuVector(SettingsList& Settings, const char* Name, const NiPoint3& Vector) {
 
@@ -154,13 +161,19 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.AnisotropicFilter = GetPrivateProfileIntA("Main", "AnisotropicFilter", 16, Filename);
 	GetPrivateProfileStringA("Main", "FarPlaneDistance", "400000.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.FarPlaneDistance = atof(value);
-	SettingsMain.Main.NearShellEnabled = GetPrivateProfileIntA("Main", "NearShellEnabled", 1, Filename);
+	SettingsMain.Main.NearShellEnabled = (UInt8)std::clamp((int)GetPrivateProfileIntA("Main", "NearShellEnabled", 2, Filename), 0, 2);
 	GetPrivateProfileStringA("Main", "NearShellBoundary", "50.0", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.NearShellBoundary = atof(value);
 	// Fraction of each screen axis the volumetric-light ray-march covers; clamped
 	// since 0 clips the march away and > 1 runs it off the buffer.
 	GetPrivateProfileStringA("Main", "VolumetricLightResolution", "0.8", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.VolumetricLightResolution = max(0.05f, min(1.0f, (float)atof(value)));
+	GetPrivateProfileStringA("Main", "VolumetricLightFadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, (float)atof(value));
+	GetPrivateProfileStringA("Main", "VolumetricLightRainGlow", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightRainGlow = std::clamp((float)atof(value), 0.0f, 2.0f);
+	GetPrivateProfileStringA("Main", "VolumetricLightDawnMist", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.VolumetricLightDawnMist = std::clamp((float)atof(value), 0.0f, 2.0f);
 	GetPrivateProfileStringA("Main", "ScreenshotPath", "\\Screenshots", value, SettingStringBuffer, Filename);
 	if (value[0] == '\\') {
 		strcpy(SettingsMain.Main.ScreenshotPath, CurrentPath);
@@ -186,8 +199,12 @@ SettingManager::SettingManager() {
 	SettingsMain.Main.MoonPhaseLumTQtr = atof(value);
 	GetPrivateProfileStringA("Main", "MoonPhaseLumFull", "0.50", value, SettingStringBuffer, Filename);
 	SettingsMain.Main.MoonPhaseLumFull = atof(value);
-	GetPrivateProfileStringA("Main", "InteriorDimmerCoeff", "0.05", value, SettingStringBuffer, Filename);
-	SettingsMain.Main.InteriorDimmerCoeff = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffDefault", "0.5", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffDefault = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffPublic", "1.0", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffPublic = atof(value);
+	GetPrivateProfileStringA("Main", "InteriorDimmerCoeffDungeon", "0.05", value, SettingStringBuffer, Filename);
+	SettingsMain.Main.InteriorDimmerCoeffDungeon = atof(value);
 	SettingsMain.Main.SaveSettings = GetPrivateProfileIntA("Main", "SaveSettings", 0, Filename);
 	SettingsMain.Main.ReplaceIntro = GetPrivateProfileIntA("Main", "ReplaceIntro", 0, Filename);	
 
@@ -531,6 +548,7 @@ SettingManager::SettingManager() {
 	SettingsMain.Develop.LogSunShadowStealth = GetPrivateProfileIntA("Develop", "LogSunShadowStealth", 0, Filename);
 	SettingsMain.Develop.LogWetActors = GetPrivateProfileIntA("Develop", "LogWetActors", 0, Filename);
 	SettingsMain.Develop.LightMergeDebug = GetPrivateProfileIntA("Develop", "LightMergeDebug", 0, Filename);
+	SettingsMain.Develop.ValleyMistDebug = GetPrivateProfileIntA("Develop", "ValleyMistDebug", 0, Filename);
 
 	GameLoading = false;
 
@@ -1419,6 +1437,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Exteriors.InstanceDynamicTrees = GetPrivateProfileIntA("Exteriors", "InstanceDynamicTrees", 1, Filename);
 	GetPrivateProfileStringA("Exteriors", "FadeTime", "1.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.FadeTime = atof(value);
+	GetPrivateProfileStringA("Exteriors", "DarknessFadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.Exteriors.DarknessFadeTime = max(0.0f, (float)atof(value));
 	GetPrivateProfileStringA("Exteriors", "Darkness", "0.2", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.Darkness = atof(value);
 	GetPrivateProfileStringA("Exteriors", "DarknessCloudy", "0.75", value, SettingStringBuffer, Filename);
@@ -1459,15 +1479,25 @@ void SettingManager::LoadSettings() {
 	GetPrivateProfileStringA("Exteriors", "BiasMaxSlope", "4.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Exteriors.BiasMaxSlope = atof(value);
 
+	GetPrivateProfileStringA("FarTerrain", "Strength", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.Strength = std::clamp((float)atof(value), 0.0f, 1.0f);
+	GetPrivateProfileStringA("FarTerrain", "GroundStrength", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.GroundStrength = std::clamp((float)atof(value), 0.0f, 1.0f);
+	SettingsShadows.FarTerrain.ShadowMapSize = GetPrivateProfileIntA("FarTerrain", "ShadowMapSize", 2048, Filename);
+	if (SettingsShadows.FarTerrain.ShadowMapSize) SettingsShadows.FarTerrain.ShadowMapSize = std::clamp(SettingsShadows.FarTerrain.ShadowMapSize, 256, 4096);
+	GetPrivateProfileStringA("FarTerrain", "ShadowMapRadius", "65536.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp((float)atof(value), 8192.0f, 200000.0f);
+	GetPrivateProfileStringA("FarTerrain", "FadeTime", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.FarTerrain.FadeTime = max(0.0f, (float)atof(value));
+
 	// One [Point] section drives point-light shadows in interiors and exteriors.
 	SettingsShadows.Point.Enabled = GetPrivateProfileIntA("Point", "Enabled", 1, Filename);
 	SettingsShadows.Point.UsePostProcessing = GetPrivateProfileIntA("Point", "UsePostProcessing", 1, Filename);
 	SettingsShadows.Point.AlphaEnabled = GetPrivateProfileIntA("Point", "AlphaEnabled", 1, Filename);
 	SettingsShadows.Point.TorchesCastShadows = GetPrivateProfileIntA("Point", "TorchesCastShadows", 1, Filename);
 	SettingsShadows.Point.ShadowCubeMapSize = GetPrivateProfileIntA("Point", "ShadowCubeMapSize", 512, Filename);
-	SettingsShadows.Point.LightCount = GetPrivateProfileIntA("Point", "LightCount", 4, Filename);
-	if (SettingsShadows.Point.LightCount < 1) SettingsShadows.Point.LightCount = 1;
-	if (SettingsShadows.Point.LightCount > 4) SettingsShadows.Point.LightCount = 4;
+	SettingsShadows.Point.LightCountInt = std::clamp((int)GetPrivateProfileIntA("Point", "LightCountInt", 8, Filename), 1, PointShadowLightMax);
+	SettingsShadows.Point.LightCountExt = std::clamp((int)GetPrivateProfileIntA("Point", "LightCountExt", 4, Filename), 1, PointShadowLightMax);
 	GetPrivateProfileStringA("Point", "LightRadiusMin", "64.0", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.LightRadiusMin = atof(value);
 	GetPrivateProfileStringA("Point", "LightRadiusMax", "8192.0", value, SettingStringBuffer, Filename);
@@ -1478,6 +1508,8 @@ void SettingManager::LoadSettings() {
 	SettingsShadows.Point.Bias = atof(value);
 	GetPrivateProfileStringA("Point", "FadeTime", "0.5", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.FadeTime = atof(value);
+	GetPrivateProfileStringA("Point", "Strength", "1.0", value, SettingStringBuffer, Filename);
+	SettingsShadows.Point.Strength = std::clamp((float)atof(value), 0.0f, 1.0f);
 	GetPrivateProfileStringA("Point", "FogStrength", "0.5", value, SettingStringBuffer, Filename);
 	SettingsShadows.Point.FogStrength = std::clamp((float)atof(value), 0.0f, 1.0f);
 	SettingsShadows.Point.UseInstancing = GetPrivateProfileIntA("Point", "UseInstancing", 1, Filename);
@@ -1568,12 +1600,17 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "OcclusionCullActors", ToString(SettingsMain.Main.OcclusionCullActors).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "OcclusionActorMargin", ToString(SettingsMain.Main.OcclusionActorMargin).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "VolumetricLightResolution", ToString(SettingsMain.Main.VolumetricLightResolution).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightFadeTime", ToString(SettingsMain.Main.VolumetricLightFadeTime).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightRainGlow", ToString(SettingsMain.Main.VolumetricLightRainGlow).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "VolumetricLightDawnMist", ToString(SettingsMain.Main.VolumetricLightDawnMist).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumNew", ToString(SettingsMain.Main.MoonPhaseLumNew).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumQtr", ToString(SettingsMain.Main.MoonPhaseLumQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumHalf", ToString(SettingsMain.Main.MoonPhaseLumHalf).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumTQtr", ToString(SettingsMain.Main.MoonPhaseLumTQtr).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "MoonPhaseLumFull", ToString(SettingsMain.Main.MoonPhaseLumFull).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("Main", "InteriorDimmerCoeff", ToString(SettingsMain.Main.InteriorDimmerCoeff).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffDefault", ToString(SettingsMain.Main.InteriorDimmerCoeffDefault).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffPublic", ToString(SettingsMain.Main.InteriorDimmerCoeffPublic).c_str(), SettingsMain.Main.MainFile);
+			WritePrivateProfileStringA("Main", "InteriorDimmerCoeffDungeon", ToString(SettingsMain.Main.InteriorDimmerCoeffDungeon).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "ScreenshotKey", ToString(SettingsMain.Main.ScreenshotKey).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "FPSOverlay", ToString(SettingsMain.Main.FPSOverlay).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "DirectionalLightOverride", ToString(SettingsMain.Main.DirectionalLightOverride).c_str(), SettingsMain.Main.MainFile);
@@ -1868,6 +1905,7 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Exteriors", "BiasMaxSlope", ToString(SettingsShadows.Exteriors.BiasMaxSlope).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "ShadowMapFarPlane", ToString(SettingsShadows.Exteriors.ShadowMapFarPlane).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "FadeTime", ToString(SettingsShadows.Exteriors.FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Exteriors", "DarknessFadeTime", ToString(SettingsShadows.Exteriors.DarknessFadeTime).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "SunUpThreshold", ToString(SettingsShadows.Exteriors.SunUpThreshold).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "UseInstancing", ToString(SettingsShadows.Exteriors.UseInstancing).c_str(), Filename);
 			WritePrivateProfileStringA("Exteriors", "StitchStrips", ToString(SettingsShadows.Exteriors.StitchStrips).c_str(), Filename);
@@ -1892,17 +1930,23 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("ExteriorsFar", "Enabled", ToString(SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "AlphaEnabled", ToString(SettingsShadows.Exteriors.AlphaEnabled[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
 			WritePrivateProfileStringA("ExteriorsFar", "ShadowMapRadius", ToString(SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapFar]).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "Strength", ToString(SettingsShadows.FarTerrain.Strength).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "GroundStrength", ToString(SettingsShadows.FarTerrain.GroundStrength).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "ShadowMapRadius", ToString(SettingsShadows.FarTerrain.ShadowMapRadius).c_str(), Filename);
+			WritePrivateProfileStringA("FarTerrain", "FadeTime", ToString(SettingsShadows.FarTerrain.FadeTime).c_str(), Filename);
 			SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
 			WritePrivateProfileStringA("Point", "Enabled", ToString(Point->Enabled).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "UsePostProcessing", ToString(Point->UsePostProcessing).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "AlphaEnabled", ToString(Point->AlphaEnabled).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "TorchesCastShadows", ToString(Point->TorchesCastShadows).c_str(), Filename);
-			WritePrivateProfileStringA("Point", "LightCount", ToString(Point->LightCount).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightCountInt", ToString(Point->LightCountInt).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "LightCountExt", ToString(Point->LightCountExt).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "LightRadiusMin", ToString(Point->LightRadiusMin).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "LightRadiusMax", ToString(Point->LightRadiusMax).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "MaxDistance", ToString(Point->MaxDistance).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "Bias", ToString(Point->Bias).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "FadeTime", ToString(Point->FadeTime).c_str(), Filename);
+			WritePrivateProfileStringA("Point", "Strength", ToString(Point->Strength).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "FogStrength", ToString(Point->FogStrength).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "UseInstancing", ToString(Point->UseInstancing).c_str(), Filename);
 			WritePrivateProfileStringA("Point", "ViewCull", ToString(Point->ViewCull).c_str(), Filename);
@@ -2288,7 +2332,8 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 			Sections[2] = "ExteriorsFar";
 			Sections[3] = "ExteriorsSkin";
 			Sections[4] = "ExteriorsOrtho";
-			Sections[5] = "Point";
+			Sections[5] = "FarTerrain";
+			Sections[6] = "Point";
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			int index = 0;
@@ -2349,6 +2394,9 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["OcclusionCullActors"] = SettingsMain.Main.OcclusionCullActors;
 				Settings["OcclusionActorMargin"] = SettingsMain.Main.OcclusionActorMargin;
 				Settings["VolumetricLightResolution"] = SettingsMain.Main.VolumetricLightResolution;
+				Settings["VolumetricLightFadeTime"] = SettingsMain.Main.VolumetricLightFadeTime;
+				Settings["VolumetricLightRainGlow"] = SettingsMain.Main.VolumetricLightRainGlow;
+				Settings["VolumetricLightDawnMist"] = SettingsMain.Main.VolumetricLightDawnMist;
 				Settings["ScreenshotKey"] = SettingsMain.Main.ScreenshotKey;
 				Settings["FPSOverlay"] = SettingsMain.Main.FPSOverlay;
 				Settings["DirectionalLightOverride"] = SettingsMain.Main.DirectionalLightOverride;
@@ -2358,7 +2406,9 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["MoonPhaseLumHalf"] = SettingsMain.Main.MoonPhaseLumHalf;
 				Settings["MoonPhaseLumTQtr"] = SettingsMain.Main.MoonPhaseLumTQtr;
 				Settings["MoonPhaseLumFull"] = SettingsMain.Main.MoonPhaseLumFull;
-				Settings["InteriorDimmerCoeff"] = SettingsMain.Main.InteriorDimmerCoeff;				
+				Settings["InteriorDimmerCoeffDefault"] = SettingsMain.Main.InteriorDimmerCoeffDefault;
+				Settings["InteriorDimmerCoeffPublic"] = SettingsMain.Main.InteriorDimmerCoeffPublic;
+				Settings["InteriorDimmerCoeffDungeon"] = SettingsMain.Main.InteriorDimmerCoeffDungeon;
 			}
 			else if (!strcmp(Section, "CameraMode")) {
 				Settings["Crosshair"] = SettingsMain.CameraMode.Crosshair;
@@ -2672,6 +2722,7 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["BiasMaxSlope"] = SettingsShadows.Exteriors.BiasMaxSlope;
 				Settings["ShadowMapFarPlane"] = SettingsShadows.Exteriors.ShadowMapFarPlane;
 				Settings["FadeTime"] = SettingsShadows.Exteriors.FadeTime;
+				Settings["DarknessFadeTime"] = SettingsShadows.Exteriors.DarknessFadeTime;
 				Settings["SunUpThreshold"] = SettingsShadows.Exteriors.SunUpThreshold;
 				Settings["UseInstancing"] = SettingsShadows.Exteriors.UseInstancing;
 				Settings["StitchStrips"] = SettingsShadows.Exteriors.StitchStrips;
@@ -2705,18 +2756,26 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["ShadowMapRadius"] = SettingsShadows.Exteriors.ShadowMapRadius[ShadowManager::ShadowMapTypeEnum::MapOrtho];
 				Settings["OcclusionBias"] = SettingsShadows.Exteriors.OrthoOcclusionBias;
 			}
+			else if (!strcmp(Section, "FarTerrain")) {
+				Settings["Strength"] = SettingsShadows.FarTerrain.Strength;
+				Settings["GroundStrength"] = SettingsShadows.FarTerrain.GroundStrength;
+				Settings["ShadowMapRadius"] = SettingsShadows.FarTerrain.ShadowMapRadius;
+				Settings["FadeTime"] = SettingsShadows.FarTerrain.FadeTime;
+			}
 			else if (!strcmp(Section, "Point")) {
 				SettingsShadowStruct::PointStruct* Point = &SettingsShadows.Point;
 				Settings["Enabled"] = Point->Enabled;
 				Settings["UsePostProcessing"] = Point->UsePostProcessing;
 				Settings["AlphaEnabled"] = Point->AlphaEnabled;
 				Settings["TorchesCastShadows"] = Point->TorchesCastShadows;
-				Settings["LightCount"] = Point->LightCount;
+				Settings["LightCountInt"] = Point->LightCountInt;
+				Settings["LightCountExt"] = Point->LightCountExt;
 				Settings["LightRadiusMin"] = Point->LightRadiusMin;
 				Settings["LightRadiusMax"] = Point->LightRadiusMax;
 				Settings["MaxDistance"] = Point->MaxDistance;
 				Settings["Bias"] = Point->Bias;
 				Settings["FadeTime"] = Point->FadeTime;
+				Settings["Strength"] = Point->Strength;
 				Settings["FogStrength"] = Point->FogStrength;
 				Settings["UseInstancing"] = Point->UseInstancing;
 				Settings["ViewCull"] = Point->ViewCull;
@@ -2801,93 +2860,45 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 			Settings["MaxDistance"] = SettingsVolumetricFog.MaxDistance;
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
-			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);
-			if (svls) {
-				Settings["BaseSunriseR"] = svls->baseSunriseR;
-				Settings["BaseSunriseG"] = svls->baseSunriseG;
-				Settings["BaseSunriseB"] = svls->baseSunriseB;
-				Settings["BaseMiddayR"] = svls->baseMiddayR;
-				Settings["BaseMiddayG"] = svls->baseMiddayG;
-				Settings["BaseMiddayB"] = svls->baseMiddayB;
-				Settings["BaseSunsetR"] = svls->baseSunsetR;
-				Settings["BaseSunsetG"] = svls->baseSunsetG;
-				Settings["BaseSunsetB"] = svls->baseSunsetB;
-				Settings["BaseNightR"] = svls->baseNightR;
-				Settings["BaseNightG"] = svls->baseNightG;
-				Settings["BaseNightB"] = svls->baseNightB;
-				Settings["BaseDistance"] = svls->baseDistance;
-				Settings["AccumSunriseR"] = svls->accumSunriseR;
-				Settings["AccumSunriseG"] = svls->accumSunriseG;
-				Settings["AccumSunriseB"] = svls->accumSunriseB;
-				Settings["AccumMiddayR"] = svls->accumMiddayR;
-				Settings["AccumMiddayG"] = svls->accumMiddayG;
-				Settings["AccumMiddayB"] = svls->accumMiddayB;
-				Settings["AccumSunsetR"] = svls->accumSunsetR;
-				Settings["AccumSunsetG"] = svls->accumSunsetG;
-				Settings["AccumSunsetB"] = svls->accumSunsetB;
-				Settings["AccumNightR"] = svls->accumNightR;
-				Settings["AccumNightG"] = svls->accumNightG;
-				Settings["AccumNightB"] = svls->accumNightB;
-				Settings["AccumDistanceMax"] = svls->accumDistanceMax;
-				Settings["AccumDistanceMin"] = svls->accumDistanceMin;
-				Settings["AccumCutOff"] = svls->accumCutOff;				
-				Settings["AccumHeightMax"] = svls->accumHeightMax;
-				Settings["AccumHeightMin"] = svls->accumHeightMin;
-				Settings["SunScatterR"] = svls->sunScatterR;
-				Settings["SunScatterG"] = svls->sunScatterG;
-				Settings["SunScatterB"] = svls->sunScatterB;
-				Settings["FogPower"] = svls->fogPower;
-				Settings["BlurDistance"] = svls->blurDistance;
-				Settings["Randomizer"] = svls->randomizer;
-				Settings["AnimatedFog"] = svls->animatedFogToggle;
-			}
-			else				
-				for (TList<TESWeather>::Iterator Itr = DataHandler->weathers.Begin(); !Itr.End() && Itr.Get(); ++Itr) {
-					TESWeatherEx* Weather = (TESWeatherEx*)Itr.Get();
-					SettingsVolumetricLightStruct s;
-					if (!strcmp(Section, Weather->EditorName)) {
-						Settings["BaseSunriseR"] = s.baseSunriseR = 0.00f;
-						Settings["BaseSunriseG"] = s.baseSunriseG = 0.00f;
-						Settings["BaseSunriseB"] = s.baseSunriseB = 0.00f;
-						Settings["BaseMiddayR"] = s.baseMiddayR = 0.00f;
-						Settings["BaseMiddayG"] = s.baseMiddayG = 0.00f;
-						Settings["BaseMiddayB"] = s.baseMiddayB = 0.00f;
-						Settings["BaseSunsetR"] = s.baseSunsetR = 0.00f;
-						Settings["BaseSunsetG"] = s.baseSunsetG = 0.00f;
-						Settings["BaseSunsetB"] = s.baseSunsetB = 0.00f;
-						Settings["BaseNightR"] = s.baseNightR = 0.00f;
-						Settings["BaseNightG"] = s.baseNightG = 0.00f;
-						Settings["BaseNightB"] = s.baseNightB = 0.00f;
-						Settings["BaseDistance"] = s.baseDistance = 5000.0f;
-						Settings["AccumSunriseR"] = s.accumSunriseR = 0.00f;
-						Settings["AccumSunriseG"] = s.accumSunriseG = 0.00f;
-						Settings["AccumSunriseB"] = s.accumSunriseB = 0.00f;
-						Settings["AccumMiddayR"] = s.accumMiddayR = 0.00f;
-						Settings["AccumMiddayG"] = s.accumMiddayG = 0.00f;
-						Settings["AccumMiddayB"] = s.accumMiddayB = 0.00f;
-						Settings["AccumSunsetR"] = s.accumSunsetR = 0.00f;
-						Settings["AccumSunsetG"] = s.accumSunsetG = 0.00f;
-						Settings["AccumSunsetB"] = s.accumSunsetB = 0.00f;
-						Settings["AccumNightR"] = s.accumNightR = 0.00f;
-						Settings["AccumNightG"] = s.accumNightG = 0.00f;
-						Settings["AccumNightB"] = s.accumNightB = 0.00f;
-						Settings["AccumDistanceMax"] = s.accumDistanceMax = 2001.0f;
-						Settings["AccumDistanceMin"] = s.accumDistanceMin = 2000.0f;
-						Settings["AccumCutOff"] = s.accumCutOff = 8500.0f;
-						Settings["AccumHeightMax"] = s.accumHeightMax = 80000.0f;
-						Settings["AccumHeightMin"] = s.accumHeightMin = 2500.0f;
-						Settings["SunScatterR"] = s.sunScatterR = 0.0f;
-						Settings["SunScatterG"] = s.sunScatterG = 0.0f;
-						Settings["SunScatterB"] = s.sunScatterB = 0.0f;
-						Settings["FogPower"] = s.fogPower = 1.00f;
-						Settings["BlurDistance"] = s.blurDistance = 999999.0f;
-						Settings["Randomizer"] = s.randomizer = 1.0f;
-						Settings["AnimatedFog"] = s.animatedFogToggle = 1.0f;
-						SettingsVolumetricLight.insert(std::pair<std::string, SettingsVolumetricLightStruct>(Weather->EditorName, s));
-						break;
-					};
-				}
-			}
+			SettingsVolumetricLightStruct Resolved = ResolveSettingsVolumetricLight(FindWeather(Section));
+			Settings["BaseSunriseR"] = Resolved.baseSunriseR;
+			Settings["BaseSunriseG"] = Resolved.baseSunriseG;
+			Settings["BaseSunriseB"] = Resolved.baseSunriseB;
+			Settings["BaseMiddayR"] = Resolved.baseMiddayR;
+			Settings["BaseMiddayG"] = Resolved.baseMiddayG;
+			Settings["BaseMiddayB"] = Resolved.baseMiddayB;
+			Settings["BaseSunsetR"] = Resolved.baseSunsetR;
+			Settings["BaseSunsetG"] = Resolved.baseSunsetG;
+			Settings["BaseSunsetB"] = Resolved.baseSunsetB;
+			Settings["BaseNightR"] = Resolved.baseNightR;
+			Settings["BaseNightG"] = Resolved.baseNightG;
+			Settings["BaseNightB"] = Resolved.baseNightB;
+			Settings["BaseDistance"] = Resolved.baseDistance;
+			Settings["AccumSunriseR"] = Resolved.accumSunriseR;
+			Settings["AccumSunriseG"] = Resolved.accumSunriseG;
+			Settings["AccumSunriseB"] = Resolved.accumSunriseB;
+			Settings["AccumMiddayR"] = Resolved.accumMiddayR;
+			Settings["AccumMiddayG"] = Resolved.accumMiddayG;
+			Settings["AccumMiddayB"] = Resolved.accumMiddayB;
+			Settings["AccumSunsetR"] = Resolved.accumSunsetR;
+			Settings["AccumSunsetG"] = Resolved.accumSunsetG;
+			Settings["AccumSunsetB"] = Resolved.accumSunsetB;
+			Settings["AccumNightR"] = Resolved.accumNightR;
+			Settings["AccumNightG"] = Resolved.accumNightG;
+			Settings["AccumNightB"] = Resolved.accumNightB;
+			Settings["AccumDistanceMax"] = Resolved.accumDistanceMax;
+			Settings["AccumDistanceMin"] = Resolved.accumDistanceMin;
+			Settings["AccumCutOff"] = Resolved.accumCutOff;
+			Settings["AccumHeightMax"] = Resolved.accumHeightMax;
+			Settings["AccumHeightMin"] = Resolved.accumHeightMin;
+			Settings["SunScatterR"] = Resolved.sunScatterR;
+			Settings["SunScatterG"] = Resolved.sunScatterG;
+			Settings["SunScatterB"] = Resolved.sunScatterB;
+			Settings["FogPower"] = Resolved.fogPower;
+			Settings["BlurDistance"] = Resolved.blurDistance;
+			Settings["Randomizer"] = Resolved.randomizer;
+			Settings["AnimatedFog"] = Resolved.animatedFogToggle;
+		}
 		else if (!strcmp(Definition, "Water") || !strcmp(Definition, "Underwater")) {
 			SettingsWaterStruct* sws = GetSettingsWater(Section);
 			Settings["causticsStrength"] = sws->causticsStrength;
@@ -3048,7 +3059,7 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				if (!strcmp(Setting, "FoV"))
 					SettingsMain.Main.FoV = Value;
 				else if (!strcmp(Setting, "NearShellEnabled"))
-					SettingsMain.Main.NearShellEnabled = Value;
+					SettingsMain.Main.NearShellEnabled = (UInt8)std::clamp((int)Value, 0, 2);
 				else if (!strcmp(Setting, "NearShellBoundary"))
 					SettingsMain.Main.NearShellBoundary = Value;
 				else if (!strcmp(Setting, "WaterReflectionCullMinSize"))
@@ -3071,6 +3082,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.OcclusionActorMargin = max(0.0f, Value);
 				else if (!strcmp(Setting, "VolumetricLightResolution"))
 					SettingsMain.Main.VolumetricLightResolution = std::clamp(Value, 0.05f, 1.0f);
+				else if (!strcmp(Setting, "VolumetricLightFadeTime"))
+					SettingsMain.Main.VolumetricLightFadeTime = max(0.0f, Value);
+				else if (!strcmp(Setting, "VolumetricLightRainGlow"))
+					SettingsMain.Main.VolumetricLightRainGlow = std::clamp(Value, 0.0f, 2.0f);
+				else if (!strcmp(Setting, "VolumetricLightDawnMist"))
+					SettingsMain.Main.VolumetricLightDawnMist = std::clamp(Value, 0.0f, 2.0f);
 				else if (!strcmp(Setting, "ScreenshotKey"))
 					SettingsMain.Main.ScreenshotKey = Value;
 				else if (!strcmp(Setting, "FPSOverlay"))
@@ -3089,8 +3106,12 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.MoonPhaseLumTQtr = Value;
 				else if (!strcmp(Setting, "MoonPhaseLumFull"))
 					SettingsMain.Main.MoonPhaseLumFull = Value;
-				else if (!strcmp(Setting, "InteriorDimmerCoeff"))
-					SettingsMain.Main.InteriorDimmerCoeff = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffDefault"))
+					SettingsMain.Main.InteriorDimmerCoeffDefault = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffPublic"))
+					SettingsMain.Main.InteriorDimmerCoeffPublic = Value;
+				else if (!strcmp(Setting, "InteriorDimmerCoeffDungeon"))
+					SettingsMain.Main.InteriorDimmerCoeffDungeon = Value;
 			}
 			else if (!strcmp(Section, "CameraMode")) {
 				if (SetMenuVector(Setting, "DialogOffset", SettingsMain.CameraMode.DialogOffset, Value))
@@ -3665,6 +3686,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				// FadeTime only changes the duration: turning the crossfade on needs its buffers from startup.
 				else if (!strcmp(Setting, "FadeTime"))
 					SettingsShadows.Exteriors.FadeTime = max(0.0f, Value);
+				else if (!strcmp(Setting, "DarknessFadeTime"))
+					SettingsShadows.Exteriors.DarknessFadeTime = max(0.0f, Value);
 				else if (!strcmp(Setting, "SunUpThreshold"))
 					SettingsShadows.Exteriors.SunUpThreshold = Value;
 				else if (!strcmp(Setting, "UseInstancing"))
@@ -3706,6 +3729,16 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 				else if (!strcmp(Setting, "OcclusionBias"))
 					SettingsShadows.Exteriors.OrthoOcclusionBias = Value;
 			}
+			else if (!strcmp(Section, "FarTerrain")) {
+				if (!strcmp(Setting, "Strength"))
+					SettingsShadows.FarTerrain.Strength = std::clamp(Value, 0.0f, 1.0f);
+				else if (!strcmp(Setting, "GroundStrength"))
+					SettingsShadows.FarTerrain.GroundStrength = std::clamp(Value, 0.0f, 1.0f);
+				else if (!strcmp(Setting, "ShadowMapRadius"))
+					SettingsShadows.FarTerrain.ShadowMapRadius = std::clamp(Value, 8192.0f, 200000.0f);
+				else if (!strcmp(Setting, "FadeTime"))
+					SettingsShadows.FarTerrain.FadeTime = max(0.0f, Value);
+			}
 			else if (!strcmp(Section, "ExteriorsNear")) {
 				if (!strcmp(Setting, "Enabled"))
 					SettingsShadows.Exteriors.Enabled[ShadowManager::ShadowMapTypeEnum::MapNear] = Value;
@@ -3736,8 +3769,10 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					Point->AlphaEnabled = Value;
 				else if (!strcmp(Setting, "TorchesCastShadows"))
 					Point->TorchesCastShadows = Value;
-				else if (!strcmp(Setting, "LightCount"))
-					Point->LightCount = std::clamp((int)Value, 1, ShadowManager::PointLightMax);
+				else if (!strcmp(Setting, "LightCountInt"))
+					Point->LightCountInt = std::clamp((int)Value, 1, PointShadowLightMax);
+				else if (!strcmp(Setting, "LightCountExt"))
+					Point->LightCountExt = std::clamp((int)Value, 1, PointShadowLightMax);
 				else if (!strcmp(Setting, "LightRadiusMin"))
 					Point->LightRadiusMin = Value;
 				else if (!strcmp(Setting, "LightRadiusMax"))
@@ -3748,6 +3783,8 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					Point->Bias = Value;
 				else if (!strcmp(Setting, "FadeTime"))
 					Point->FadeTime = Value;
+				else if (!strcmp(Setting, "Strength"))
+					Point->Strength = std::clamp(Value, 0.0f, 1.0f);
 				else if (!strcmp(Setting, "FogStrength"))
 					Point->FogStrength = std::clamp(Value, 0.0f, 1.0f);
 				else if (!strcmp(Setting, "UseInstancing"))
@@ -3901,6 +3938,10 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 		}
 		else if (!strcmp(Definition, "VolumetricLight")) {
 			SettingsVolumetricLightStruct* svls = GetSettingsVolumetricLight(Section);
+			if (!svls) {
+				SettingsVolumetricLightStruct Resolved = ResolveSettingsVolumetricLight(FindWeather(Section));
+				svls = &SettingsVolumetricLight.insert(std::make_pair(std::string(Section), Resolved)).first->second;
+			}
 			if (!strcmp(Setting, "BaseSunriseR"))
 				svls->baseSunriseR = Value;
 			else if (!strcmp(Setting, "BaseSunriseG"))
@@ -4359,6 +4400,51 @@ SettingsVolumetricLightStruct* SettingManager::GetSettingsVolumetricLight(const 
 		return NULL;
 	else
 		return &v->second;
+
+}
+
+#if defined(OBLIVION)
+static void CopyWeatherColors(const TESWeather::ColorData& Source, float Out[4][3]) {
+	for (int t = 0; t < 4; t++) {
+		Out[t][0] = Source.colors[t].r;
+		Out[t][1] = Source.colors[t].g;
+		Out[t][2] = Source.colors[t].b;
+	}
+}
+
+static VolumetricLightWeatherMath::WeatherLook GetWeatherLook(TESWeather* Weather) {
+	VolumetricLightWeatherMath::WeatherLook Look;
+	Look.Type = Weather->weatherType;
+	Look.ThunderFrequency = Weather->lightningFrequency;
+	Look.SunGlare = Weather->sunGlare;
+	Look.FogDayFar = Weather->GetFogDayFar();
+	CopyWeatherColors(Weather->colors[TESWeather::eColor_Sunlight], Look.Sunlight);
+	CopyWeatherColors(Weather->colors[TESWeather::eColor_Fog], Look.Fog);
+	return Look;
+}
+#endif
+
+const char* SettingManager::MatchBasicWeather(TESWeather* Weather) {
+
+#if defined(OBLIVION)
+	if (Weather) return VolumetricLightWeatherMath::MatchBasicWeather(GetWeatherLook(Weather));
+#endif
+	return "Default";
+
+}
+
+SettingsVolumetricLightStruct SettingManager::ResolveSettingsVolumetricLight(TESWeather* Weather) {
+
+	if (Weather) {
+		if (SettingsVolumetricLightStruct* Own = GetSettingsVolumetricLight(((TESWeatherEx*)Weather)->EditorName)) return *Own;
+#if defined(OBLIVION)
+		VolumetricLightWeatherMath::WeatherLook Look = GetWeatherLook(Weather);
+		if (SettingsVolumetricLightStruct* Basic = GetSettingsVolumetricLight(VolumetricLightWeatherMath::MatchBasicWeather(Look)))
+			return VolumetricLightWeatherMath::Derive(*Basic, Look);
+#endif
+	}
+	SettingsVolumetricLightStruct* Default = GetSettingsVolumetricLight("Default");
+	return Default ? *Default : SettingsVolumetricLightStruct();
 
 }
 

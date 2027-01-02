@@ -158,6 +158,14 @@ copy "$(TargetDir)$(TargetName).pdb" "C:\Games\Steam\steamapps\common\Oblivion\D
     <ClInclude Include="..\TESReloaded\Core\CoSave.h" />
     <ClInclude Include="..\TESReloaded\Core\RainProbe.h" />
     <ClInclude Include="..\TESReloaded\Core\OcclusionCulling.h" />
+    <ClInclude Include="..\TESReloaded\Core\FarTerrainShadow.h" />
+    <ClInclude Include="..\TESReloaded\Core\FarTerrainShadowMath.h" />
+    <ClInclude Include="..\TESReloaded\Core\DistantLand.h" />
+    <ClInclude Include="..\TESReloaded\Core\ValleyMist.h" />
+    <ClInclude Include="..\TESReloaded\Core\ValleyMistMath.h" />
+    <ClInclude Include="..\TESReloaded\Core\VolumetricLightWeatherMath.h" />
+    <ClInclude Include="..\TESReloaded\Core\StateTransition.h" />
+    <ClInclude Include="..\TESReloaded\Core\RainMemory.h" />
     <ClInclude Include="..\TESReloaded\Core\BarkParallax.h" />
     <ClInclude Include="..\TESReloaded\Core\BarkPassTable.h" />
     <ClInclude Include="..\TESReloaded\Core\LightMerge.h" />
@@ -218,6 +226,9 @@ copy "$(TargetDir)$(TargetName).pdb" "C:\Games\Steam\steamapps\common\Oblivion\D
     <ClCompile Include="..\TESReloaded\Core\CoSave.cpp" />
     <ClCompile Include="..\TESReloaded\Core\RainProbe.cpp" />
     <ClCompile Include="..\TESReloaded\Core\OcclusionCulling.cpp" />
+    <ClCompile Include="..\TESReloaded\Core\FarTerrainShadow.cpp" />
+    <ClCompile Include="..\TESReloaded\Core\DistantLand.cpp" />
+    <ClCompile Include="..\TESReloaded\Core\ValleyMist.cpp" />
     <ClCompile Include="..\TESReloaded\Core\WaterReflectionPlane.cpp" />
     <ClCompile Include="..\TESReloaded\Core\BarkParallax.cpp" />
     <ClCompile Include="..\TESReloaded\Core\LightMerge.cpp" />

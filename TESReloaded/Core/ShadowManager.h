@@ -16,11 +16,9 @@ public:
 		MapOrtho	= 2,
 		MapSkin     = 3,
 	};
-	// Compile-time cap on simultaneous shadow-casting point lights (cube maps allocated,
-	// sampler slots in ShadowsPoint.fx, TESR_ShadowLightPosition0..N-1 constants, and the
-	// component count of TESR_ShadowLightLuminance).
-	// [Point] LightCount can lower the active count at runtime but never exceed this.
-	static const int PointLightMax = 4;
+	// Compile-time cap on simultaneous shadow-casting point lights.
+	// [Point] LightCountInt and LightCountExt can lower the active count at runtime but never exceed this.
+	static const int PointLightMax = PointShadowLightMax;
 	enum PlaneEnum {
 		PlaneNear	= 0,
 		PlaneFar	= 1,
@@ -182,6 +180,8 @@ public:
 	void					AdvanceStaticFade();
 	void					BeginStaticCrossfade();
 	void					SnapStaticFadeIfTeleported(SettingsShadowStruct::ExteriorsStruct* S);
+	/// Whether the look-at has left the area of either static map, as after a teleport.
+	bool					LeftStaticRegions(SettingsShadowStruct::ExteriorsStruct* S);
 	void					PublishStaticFadeConstants();
 	ShaderRecord*			ShadowMapVertex;
 	ShaderRecord*			ShadowMapPixel;
@@ -299,6 +299,7 @@ public:
 		// Last values published while a light occupied the slot, so a retiring slot can keep
 		// publishing after the NiPointLight is unsafe to dereference.
 		float			LastFarPlane;
+		float			LastRadius;		// the light's own radius, which LastFarPlane falls short of for a carried torch
 		float			LastLuminance;
 		// The light this slot is retiring, as an OPAQUE IDENTITY TOKEN. Never dereferenced — it may
 		// already dangle, which is why Light itself is nulled — and only ever compared against

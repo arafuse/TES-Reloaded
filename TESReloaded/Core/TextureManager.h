@@ -16,11 +16,13 @@
 #define WordShadowMapBufferSkin "TESR_ShadowMapBufferSkin"
 #define WordShadowMapBufferNearPrev "TESR_ShadowMapBufferNearPrev"
 #define WordShadowMapBufferFarPrev "TESR_ShadowMapBufferFarPrev"
+#define WordFarTerrainShadowMap "TESR_FarTerrainShadowMap"
+#define WordFarTerrainShadowMapPrev "TESR_FarTerrainShadowMapPrev"
+#define WordValleyMistMap "TESR_ValleyMistMap"
+#define WordValleyMistMapPrev "TESR_ValleyMistMapPrev"
+#define WordValleyMistNoise "TESR_ValleyMistNoise"
 #define WordOrthoMapBuffer "TESR_OrthoMapBuffer"
-#define WordShadowCubeMapBuffer0 "TESR_ShadowCubeMapBuffer0"
-#define WordShadowCubeMapBuffer1 "TESR_ShadowCubeMapBuffer1"
-#define WordShadowCubeMapBuffer2 "TESR_ShadowCubeMapBuffer2"
-#define WordShadowCubeMapBuffer3 "TESR_ShadowCubeMapBuffer3"
+#define WordShadowCubeMapBuffer "TESR_ShadowCubeMapBuffer"	// followed by the point-light slot number
 
 enum TextureRecordType {
 	TextureRecordType_None,
@@ -37,11 +39,14 @@ enum TextureRecordType {
 	TextureRecordType_ShadowMapBufferSkin,
 	TextureRecordType_ShadowMapBufferNearPrev,
 	TextureRecordType_ShadowMapBufferFarPrev,
+	TextureRecordType_FarTerrainShadowMap,
+	TextureRecordType_FarTerrainShadowMapPrev,
+	TextureRecordType_ValleyMistMap,
+	TextureRecordType_ValleyMistMapPrev,
+	TextureRecordType_ValleyMistNoise,
 	TextureRecordType_OrthoMapBuffer,
-	TextureRecordType_ShadowCubeMapBuffer0,
-	TextureRecordType_ShadowCubeMapBuffer1,
-	TextureRecordType_ShadowCubeMapBuffer2,
-	TextureRecordType_ShadowCubeMapBuffer3,
+	TextureRecordType_ShadowCubeMapBuffer0,	// one per point-light slot, up to ShadowCubeMapBufferLast
+	TextureRecordType_ShadowCubeMapBufferLast = TextureRecordType_ShadowCubeMapBuffer0 + PointShadowLightMax - 1,
 	TextureRecordType_POMDepthBuffer,
 	TextureRecordType_GrassTrailTall,
 	TextureRecordType_GrassTrailGround,
