@@ -227,22 +227,26 @@ float3 GetNormal(float2 UVCoord)
 
 // One slot's light at the pixel: x = light its shadow removes (faded), y = light it adds unshadowed.
 // Brightness only -- the shadow darkens all three channels equally and never tints them.
-float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum, float3 pixelPos, float3 N, float maxSlope)
+float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum, float lightRadius, float3 pixelPos, float3 N, float maxSlope)
 {
-	float radius = lightPos.w;
-	if (radius == 0.0f) return 0.0f;
+	float farPlane = lightPos.w;
+	if (farPlane == 0.0f) return 0.0f;
 
 	float3 dir = pixelPos - lightPos.xyz;
 	float len = length(dir);
-	float dist = len / radius;
-	// Out of reach, or so close that the cube face lookup below would divide by zero.
-	if (dist >= 1.0f || len < 0.001f) return 0.0f;
+	// So close that the cube face lookup below would divide by zero.
+	if (len < 0.001f) return 0.0f;
 
-	// The radius is the cube far plane: the authored radius, except for carried torches (fixed 257),
-	// whose shadow therefore fades out before their light does.
-	float geometry = PointGeometry(-dir, radius, N);
-	// Facing away from the light: it adds nothing here, so there is nothing to shadow.
+	float geometry = PointGeometry(-dir, lightRadius, N);
+	// Out of the light's reach or facing away from it: it adds nothing here, so there is nothing to shadow.
 	if (geometry <= 0.0f) return 0.0f;
+
+	// A carried torch's light reaches past its cube (far plane 257). Out there it casts no shadow, but it
+	// still counts in the total, or another light's shadow would remove the torch's light too.
+	float dist = len / farPlane;
+	if (dist >= 1.0f) return float2(0.0f, geometry * fullLum);
+	// Fades the shadow out toward the end of the cube.
+	float shadowed = min(geometry, PointGeometry(-dir, farPlane, N));
 
 	// Negate Z to match GetCubeFaceAtUp's swapped Z faces; change both together.
 	float3 lookup = float3(dir.x, dir.y, -dir.z);
@@ -252,7 +256,7 @@ float2 SlotLight(samplerCUBE cubeMap, float4 lightPos, float lum, float fullLum,
 #else
 	float lit = CubeLitFraction(cubeMap, lookup, dist, ReceiverBias(-dir, dist, N, maxSlope));
 #endif
-	return geometry * float2(lum * (1.0f - lit), fullLum);
+	return float2(shadowed * lum * (1.0f - lit), geometry * fullLum);
 }
 
 #if POINT_SHADOW_DEBUG == 1 || POINT_SHADOW_DEBUG == 5
@@ -340,7 +344,7 @@ float4 Shadow(VSOUT IN) : COLOR0{
 
 	float2 slots = 0.0f;
 #define ADD_SLOT(slot, vec, comp) \
-	slots += SlotLight(TESR_ShadowCubeMapBuffer##slot, TESR_ShadowLightPosition##slot, TESR_ShadowLightLuminance##vec.comp, TESR_ShadowSlotLuminance##vec.comp, pixelPos, N, maxSlope);
+	slots += SlotLight(TESR_ShadowCubeMapBuffer##slot, TESR_ShadowLightPosition##slot, TESR_ShadowLightLuminance##vec.comp, TESR_ShadowSlotLuminance##vec.comp, TESR_ShadowSlotRadius##vec.comp, pixelPos, N, maxSlope);
 	FOR_EACH_POINT_SLOT(ADD_SLOT)
 
 	float total = BaseLightAt(N) + slots.y + FillLightAt(pixelPos, N);

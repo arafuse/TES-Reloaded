@@ -299,6 +299,7 @@ public:
 		// Last values published while a light occupied the slot, so a retiring slot can keep
 		// publishing after the NiPointLight is unsafe to dereference.
 		float			LastFarPlane;
+		float			LastRadius;		// the light's own radius, which LastFarPlane falls short of for a carried torch
 		float			LastLuminance;
 		// The light this slot is retiring, as an OPAQUE IDENTITY TOKEN. Never dereferenced — it may
 		// already dangle, which is why Light itself is nulled — and only ever compared against

@@ -156,6 +156,7 @@ struct ShaderConstants {
 		// need the light that stays. These describe everything that lights the scene, as luma, the way
 		// the engine sums it (SceneLightTotal.hlsl).
 		D3DXVECTOR4		SlotLuminance[(PointShadowLightMax + 3) / 4];	// per slot like ShadowCastLightLuminance, but WITHOUT the fade
+		D3DXVECTOR4		SlotRadius[(PointShadowLightMax + 3) / 4];		// per slot: the radius the engine lights with, which a carried torch's cube far plane falls short of
 		D3DXVECTOR4		BaseLight;		// x = ambient luma, y = directional (sun/moon/cell) luma, z = 1 if any point light is published
 		D3DXVECTOR4		DirLight;		// xyz = unit vector toward the directional light
 		// Scene lights that hold no slot, 4 per matrix: row = xyz camera-relative, w = radius (0 = empty).

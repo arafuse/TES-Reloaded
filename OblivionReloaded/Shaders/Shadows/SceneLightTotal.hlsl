@@ -21,6 +21,9 @@ float4 TESR_ShadowLightPosition11;
 float4 TESR_ShadowSlotLuminance0; // one component per slot (slots 0-3, 4-7, 8-11): luma(Diff) * Dimmer, without the fade
 float4 TESR_ShadowSlotLuminance1;
 float4 TESR_ShadowSlotLuminance2;
+float4 TESR_ShadowSlotRadius0;    // one component per slot: the radius the engine lights with (a carried torch's far plane is shorter)
+float4 TESR_ShadowSlotRadius1;
+float4 TESR_ShadowSlotRadius2;
 float4 TESR_ShadowBaseLight;      // x = ambient luma, y = directional light luma, z = 1 when any point light is published
 float4 TESR_ShadowDirLight;       // xyz = unit vector toward the directional light
 float4x4 TESR_ShadowFillLights0;  // unslotted scene lights, one per row: xyz camera-relative, w = radius
@@ -66,9 +69,9 @@ float FillLightAt(float3 pixelPos, float3 N)
 	       FillMatrixLight(TESR_ShadowFillLights1, TESR_ShadowFillLuminance1, pixelPos, N);
 }
 
-float SlotGeometry(float4 lightPos, float3 pixelPos, float3 N)
+float SlotGeometry(float4 lightPos, float radius, float3 pixelPos, float3 N)
 {
-	return lightPos.w > 0.0f ? PointGeometry(lightPos.xyz - pixelPos, lightPos.w, N) : 0.0f;
+	return lightPos.w > 0.0f ? PointGeometry(lightPos.xyz - pixelPos, radius, N) : 0.0f;
 }
 
 // Light the shadow-slot lights add at the pixel, ignoring their own shadows.
@@ -76,7 +79,7 @@ float SlotLightAt(float3 pixelPos, float3 N)
 {
 	float light = 0.0f;
 #define ADD_SLOT_LIGHT(slot, vec, comp) \
-	light += SlotGeometry(TESR_ShadowLightPosition##slot, pixelPos, N) * TESR_ShadowSlotLuminance##vec.comp;
+	light += SlotGeometry(TESR_ShadowLightPosition##slot, TESR_ShadowSlotRadius##vec.comp, pixelPos, N) * TESR_ShadowSlotLuminance##vec.comp;
 	FOR_EACH_POINT_SLOT(ADD_SLOT_LIGHT)
 	return light;
 }

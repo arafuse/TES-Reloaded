@@ -499,6 +499,7 @@ ShadowManager::ShadowManager() {
 		PointSlots[i].ViewCulled = false;
 		PointSlots[i].Intensity = 0.0f;
 		PointSlots[i].LastFarPlane = 0.0f;
+		PointSlots[i].LastRadius = 0.0f;
 		PointSlots[i].LastLuminance = 0.0f;
 		PointSlots[i].RetiringLight = NULL;
 		PointSlots[i].ShadedLight = NULL;
@@ -2172,6 +2173,7 @@ void ShadowManager::PublishPointLightConstants() {
 	// One component per slot, indexed as a float array.
 	float* Luminance = TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance[0];
 	float* SlotLuminance = TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance[0];
+	float* SlotRadius = TheShaderManager->ShaderConst.ShadowPoint.SlotRadius[0];
 	// Nothing else reads Diff/Dimmer, and a bad value silently kills point
 	// shadows, so log them once per occupant while profiling.
 	static NiPointLight* LastLoggedLight[PointLightMax] = { NULL };
@@ -2190,12 +2192,14 @@ void ShadowManager::PublishPointLightConstants() {
 				Positions[s].w = Slot.LastFarPlane;
 				Luminance[s] = Slot.LastLuminance * Slot.Intensity;
 				SlotLuminance[s] = Slot.LastLuminance;
+				SlotRadius[s] = Slot.LastRadius;
 				Shaded++;
 			}
 			else {
 				Positions[s] = D3DXVECTOR4(0.0f, 0.0f, 0.0f, 0.0f);
 				Luminance[s] = 0.0f;
 				SlotLuminance[s] = 0.0f;
+				SlotRadius[s] = 0.0f;
 				Slot.ShadedLight = NULL;
 			}
 			LastLoggedLight[s] = NULL;
@@ -2203,8 +2207,8 @@ void ShadowManager::PublishPointLightConstants() {
 		}
 		NiPoint3 Origin = PointShadowOrigin(Light);
 		NiPoint3* LightPos = &Origin;
-		// Carried torches use a fixed far plane: their large authored radius would
-		// waste the cube's precision on range the torch never lights.
+		// Carried torches use a fixed far plane, to spend the cube's precision near the torch.
+		// Their light reaches farther, so its real radius is published separately.
 		float FarPlane = Light->CanCarry ? 257.0f + LightMerge::ShadowReach(Light) : Light->Spec.r;
 		Positions[s].x = LightPos->x - TheRenderManager->CameraPosition.x;
 		Positions[s].y = LightPos->y - TheRenderManager->CameraPosition.y;
@@ -2214,9 +2218,11 @@ void ShadowManager::PublishPointLightConstants() {
 		// brightness only, since removing the hue tinted shadows. Cached unfaded so a
 		// retiring slot fades from the true brightness.
 		Slot.LastFarPlane = FarPlane;
+		Slot.LastRadius = Light->Spec.r;
 		Slot.LastLuminance = (0.299f * Light->Diff.r + 0.587f * Light->Diff.g + 0.114f * Light->Diff.b) * Light->Dimmer;
 		Luminance[s] = Slot.LastLuminance * Slot.Intensity;
 		SlotLuminance[s] = Slot.LastLuminance;
+		SlotRadius[s] = Slot.LastRadius;
 		Slot.ShadedLight = Light;
 		if (ProfilingEnabled && LastLoggedLight[s] != Light) {
 			LastLoggedLight[s] = Light;
@@ -2637,6 +2643,7 @@ void ShadowManager::RenderPointShadows() {
 		}
 		memset(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowMap.ShadowCastLightLuminance));
 		memset(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance, 0, sizeof(TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance));
+		memset(TheShaderManager->ShaderConst.ShadowPoint.SlotRadius, 0, sizeof(TheShaderManager->ShaderConst.ShadowPoint.SlotRadius));
 		// Pin the clock so the disabled gap does not snap the first slot to full.
 		PointFadeLastMs = TheFrameRateManager->GetPerformance();
 		// The sun shadow still spares point light, so every scene light is published as a fill light.

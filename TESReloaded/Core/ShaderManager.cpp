@@ -502,6 +502,8 @@ bool ShaderProgram::SetConstantTableValue2(LPCSTR Name, UInt32 Index) {
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.ApplyData;
 	else if (D3DXVECTOR4* SlotLuminance = NumberedConstant(Name, "TESR_ShadowSlotLuminance", TheShaderManager->ShaderConst.ShadowPoint.SlotLuminance))
 		FloatShaderValues[Index].Value = SlotLuminance;
+	else if (D3DXVECTOR4* SlotRadius = NumberedConstant(Name, "TESR_ShadowSlotRadius", TheShaderManager->ShaderConst.ShadowPoint.SlotRadius))
+		FloatShaderValues[Index].Value = SlotRadius;
 	else if (!strcmp(Name, "TESR_ShadowBaseLight"))
 		FloatShaderValues[Index].Value = &TheShaderManager->ShaderConst.ShadowPoint.BaseLight;
 	else if (!strcmp(Name, "TESR_ShadowDirLight"))
