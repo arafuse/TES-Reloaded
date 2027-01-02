@@ -63,6 +63,7 @@ static std::vector<Candidate>		Candidates;
 static std::vector<NiNode*>			CulledNodes;
 static IDirect3DVertexBuffer9*		RectVB = NULL;
 static UInt32						RectVBCapacity = 0;
+static bool							QueriesIssued = false;
 static bool							IssueCameraValid = false;
 static float						IssueCameraPos[3] = { 0.0f, 0.0f, 0.0f };
 static bool							OverflowLogged = false;
@@ -276,6 +277,7 @@ static void LogStats(const Stats& Frame) {
 void BeginOcclusionCull() {
 
 	Candidates.clear();
+	QueriesIssued = false;
 	if (!TheSettingManager->SettingsMain.Main.OcclusionCulling) {
 		if (HoldsResources()) ReleaseResources();
 		return;
@@ -352,10 +354,11 @@ static void LogDepthRow(IDirect3DDevice9* Device, const CullCamera& Cam) {
 void IssueOcclusionQueries() {
 
 	SettingsMainStruct::MainStruct* Settings = &TheSettingManager->SettingsMain.Main;
-	if (!Settings->OcclusionCulling || Candidates.empty()) return;
+	if (!Settings->OcclusionCulling || QueriesIssued || Candidates.empty()) return;
 	NiCamera* Camera = SceneCamera();
 	IDirect3DDevice9* Device = TheRenderManager->device;
 	if (!Camera || !Device) return;
+	QueriesIssued = true;
 
 	FrameProfiler::Scope ProfileScope(FrameProfiler::Buck_OccIssue);
 	Slot& Current = Ring[Serial % kRingSize];
@@ -411,6 +414,8 @@ void IssueOcclusionQueries() {
 			Logger::Log("[Occlusion] more than OcclusionMaxQueries (%u) references to query; the rest are drawn.", Capacity);
 		}
 	}
+	// The last opaque draw can leave the POM side channel bound as render target 1.
+	TheShaderManager->BindPOMDepth(false);
 	if (Current.Entries.empty() || !TheShaderManager->CaptureDeviceState()) {
 		Current.Entries.clear();
 		return;

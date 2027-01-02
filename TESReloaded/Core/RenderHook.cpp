@@ -1453,6 +1453,8 @@ void (__thiscall AccumulatorHook::* TrackRenderSortedListPtr)();
 void AccumulatorHook::TrackRenderSortedList() {
 
 	WaterReflectionPlane::EndQuery();
+	// Before any blended draw: window glass writes depth, which would hide everything behind it.
+	if (TheShaderManager->InMainScenePass) IssueOcclusionQueries();
 	TheShaderManager->RenderBeforeSortedAlpha();
 	if (RenderManager::CurrentPass == RenderManager::PassNear) ApplyShellShadows("first sorted list");
 	if (!RenderShadowedBlends()) (this->*RenderSortedList)();
@@ -1855,7 +1857,7 @@ void __cdecl TrackRenderObject(NiCamera* Camera, NiNode* Object, NiCullingProces
 		// sees only [M, F]. SetCT cannot resolve over it later: InMainScenePass is
 		// already cleared.
 		TheRenderManager->ResolveDepthBuffer();
-		// Must precede the shell's depth clear: the queries test against the far pass's depth.
+		// Does nothing if the sorted lists already issued them. Must precede the shell's depth clear.
 		IssueOcclusionQueries();
 
 		if (RenderManager::ShellActive) {
