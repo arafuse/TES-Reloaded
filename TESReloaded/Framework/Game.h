@@ -2917,7 +2917,7 @@ public:
 								*FoV = worldFoV;
 							}
 						}
-	bool				IsThirdPersonView(bool CameraMode, bool FirstPersonView) { return (!CameraMode ? isThirdPerson : !FirstPersonView); }
+	bool				IsThirdPersonView() { return isThirdPerson; }
 	bool				IsVanityView() { return *(bool*)0x011E07B8; }
 	TESWorldSpace*		GetWorldSpace() { return (parentCell != NULL ? parentCell->worldSpace : NULL); }
 	bool				IsExteriorLike() { return parentCell != NULL && (parentCell->worldSpace != NULL || (parentCell->flags0 & TESObjectCELL::kFlags0_BehaveLikeExterior)); }
@@ -6813,7 +6813,7 @@ public:
 							*FoV = worldFoV;
 						}
 					}
-	bool			IsThirdPersonView(bool CameraMode, bool FirstPersonView) { return (!CameraMode ? isThirdPerson : !FirstPersonView); }
+	bool			IsThirdPersonView() { return isThirdPerson; }
 	bool			IsVanityView() { return *(bool*)0x00B3BB04; }
 	TESWorldSpace*  GetWorldSpace() { return (parentCell != NULL ? parentCell->worldSpace : NULL); }
 	bool			IsExteriorLike() { return parentCell != NULL && (parentCell->worldSpace != NULL || (parentCell->flags0 & TESObjectCELL::kFlags0_BehaveLikeExterior)); }
@@ -11867,12 +11867,7 @@ public:
 								*FoV = Camera->worldFoV;
 							}
 						}
-	bool				IsThirdPersonView(bool CameraMode, bool FirstPersonView) {
-							if (!CameraMode)
-								PlayerCamera::Get()->cameraState->stateId == TESCameraState::CameraState::kCameraState_ThirdPerson2;
-							else
-								return !FirstPersonView;
-						}
+	bool				IsThirdPersonView() { return PlayerCamera::Get()->cameraState->stateId == TESCameraState::CameraState::kCameraState_ThirdPerson2; }
 	bool				IsVanityView() { return false; }
 	TESWorldSpace*		GetWorldSpace() { return (parentCell != NULL ? parentCell->worldSpace : NULL); }
 	bool				IsExteriorLike() { return GetWorldSpace() != NULL; } // SKYRIM's TESObjectCELL has no BehaveLikeExterior flag

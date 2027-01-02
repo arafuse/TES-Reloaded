@@ -290,27 +290,6 @@ SettingManager::SettingManager() {
 	
 	SettingsMain.GrassMode.Enabled = GetPrivateProfileIntA("GrassMode", "Enabled", 1, Filename);
 
-	SettingsMain.CameraMode.Enabled = GetPrivateProfileIntA("CameraMode", "Enabled", 0, Filename);
-	SettingsMain.CameraMode.Crosshair = GetPrivateProfileIntA("CameraMode", "Crosshair", 0, Filename);
-	SettingsMain.CameraMode.ChasingFirst = GetPrivateProfileIntA("CameraMode", "ChasingFirst", 0, Filename);
-	SettingsMain.CameraMode.ChasingThird = GetPrivateProfileIntA("CameraMode", "ChasingThird", 0, Filename);
-	GetPrivateProfileStringA("CameraMode", "OffsetX", "0.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.Offset.x = atof(value);
-	GetPrivateProfileStringA("CameraMode", "OffsetY", "15.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.Offset.y = atof(value);
-	GetPrivateProfileStringA("CameraMode", "OffsetZ", "5.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.Offset.z = atof(value);
-	GetPrivateProfileStringA("CameraMode", "DialogOffsetX", "50.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.DialogOffset.x = atof(value);
-	GetPrivateProfileStringA("CameraMode", "DialogOffsetY", "-10.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.DialogOffset.y = atof(value);
-	GetPrivateProfileStringA("CameraMode", "DialogOffsetZ", "10.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.DialogOffset.z = atof(value);
-	GetPrivateProfileStringA("CameraMode", "NearDistanceFirst", "5.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.NearDistanceFirst = atof(value);
-	GetPrivateProfileStringA("CameraMode", "NearDistanceThird", "10.0", value, SettingStringBuffer, Filename);
-	SettingsMain.CameraMode.NearDistanceThird = atof(value);
-
 	SettingsMain.MountedCombat.Enabled = GetPrivateProfileIntA("MountedCombat", "Enabled", 0, Filename);
 	GetPrivateProfileStringA("MountedCombat", "WeaponOnBackPosX", "14.0", value, SettingStringBuffer, Filename);
 	SettingsMain.MountedCombat.WeaponOnBackPos.x = atof(value);
@@ -1615,15 +1594,6 @@ void SettingManager::SaveSettings(const char* Item, const char* Definition, cons
 			WritePrivateProfileStringA("Main", "FPSOverlay", ToString(SettingsMain.Main.FPSOverlay).c_str(), SettingsMain.Main.MainFile);
 			WritePrivateProfileStringA("Main", "DirectionalLightOverride", ToString(SettingsMain.Main.DirectionalLightOverride).c_str(), SettingsMain.Main.MainFile);
 			//WritePrivateProfileStringA("Main", "RenderEffectsBeforeTonemap", ToString(SettingsMain.Main.RenderEffectsBeforeTonemap).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "NearDistanceFirst", ToString(SettingsMain.CameraMode.NearDistanceFirst).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "NearDistanceThird", ToString(SettingsMain.CameraMode.NearDistanceThird).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "OffsetX", ToString(SettingsMain.CameraMode.Offset.x).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "OffsetY", ToString(SettingsMain.CameraMode.Offset.y).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "OffsetZ", ToString(SettingsMain.CameraMode.Offset.z).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "Crosshair", ToString(SettingsMain.CameraMode.Crosshair).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "ChasingFirst", ToString(SettingsMain.CameraMode.ChasingFirst).c_str(), SettingsMain.Main.MainFile);
-			WritePrivateProfileStringA("CameraMode", "ChasingThird", ToString(SettingsMain.CameraMode.ChasingThird).c_str(), SettingsMain.Main.MainFile);
-			SaveVector("CameraMode", "DialogOffset", SettingsMain.CameraMode.DialogOffset, SettingsMain.Main.MainFile);
 			SaveVector("EquipmentMode", "TwoHandWeaponOnBackPos", SettingsMain.EquipmentMode.TwoHandWeaponOnBackPos, SettingsMain.Main.MainFile);
 			SaveVector("EquipmentMode", "TwoHandWeaponOnBackRot", SettingsMain.EquipmentMode.TwoHandWeaponOnBackRot, SettingsMain.Main.MainFile);
 			SaveVector("EquipmentMode", "BowOnBackPos", SettingsMain.EquipmentMode.BowOnBackPos, SettingsMain.Main.MainFile);
@@ -2254,7 +2224,6 @@ SectionsList SettingManager::GetMenuSections(const char* Item, const char* Defin
 	if (!strcmp(Item, "Main")) {
 		if (!strcmp(Definition, "Main")) {
 			Sections[0] = "Main";
-			if (SettingsMain.CameraMode.Enabled) Sections[1] = "CameraMode";
 #if defined(OBLIVION)
 			if (SettingsMain.EquipmentMode.Enabled) Sections[2] = "EquipmentMode";
 			Sections[4] = "Gravity";
@@ -2409,19 +2378,6 @@ SettingsList SettingManager::GetMenuSettings(const char* Item, const char* Defin
 				Settings["InteriorDimmerCoeffDefault"] = SettingsMain.Main.InteriorDimmerCoeffDefault;
 				Settings["InteriorDimmerCoeffPublic"] = SettingsMain.Main.InteriorDimmerCoeffPublic;
 				Settings["InteriorDimmerCoeffDungeon"] = SettingsMain.Main.InteriorDimmerCoeffDungeon;
-			}
-			else if (!strcmp(Section, "CameraMode")) {
-				Settings["Crosshair"] = SettingsMain.CameraMode.Crosshair;
-				Settings["ChasingFirst"] = SettingsMain.CameraMode.ChasingFirst;
-				Settings["ChasingThird"] = SettingsMain.CameraMode.ChasingThird;
-				Settings["NearDistanceFirst"] = SettingsMain.CameraMode.NearDistanceFirst;
-				Settings["NearDistanceThird"] = SettingsMain.CameraMode.NearDistanceThird;
-				Settings["OffsetX"] = SettingsMain.CameraMode.Offset.x;
-				Settings["OffsetY"] = SettingsMain.CameraMode.Offset.y;
-				Settings["OffsetZ"] = SettingsMain.CameraMode.Offset.z;
-				Settings["DialogOffsetX"] = SettingsMain.CameraMode.DialogOffset.x;
-				Settings["DialogOffsetY"] = SettingsMain.CameraMode.DialogOffset.y;
-				Settings["DialogOffsetZ"] = SettingsMain.CameraMode.DialogOffset.z;
 			}
 			else if (!strcmp(Section, "EquipmentMode")) {
 				Settings["CombatEquipmentKey"] = SettingsMain.EquipmentMode.CombatEquipmentKey;
@@ -3112,26 +3068,6 @@ void SettingManager::SetMenuSetting(const char* Item, const char* Definition, co
 					SettingsMain.Main.InteriorDimmerCoeffPublic = Value;
 				else if (!strcmp(Setting, "InteriorDimmerCoeffDungeon"))
 					SettingsMain.Main.InteriorDimmerCoeffDungeon = Value;
-			}
-			else if (!strcmp(Section, "CameraMode")) {
-				if (SetMenuVector(Setting, "DialogOffset", SettingsMain.CameraMode.DialogOffset, Value))
-					;
-				else if (!strcmp(Setting, "Crosshair"))
-					SettingsMain.CameraMode.Crosshair = (UInt8)std::clamp((int)Value, 0, 2);
-				else if (!strcmp(Setting, "ChasingFirst"))
-					SettingsMain.CameraMode.ChasingFirst = Value;
-				else if (!strcmp(Setting, "ChasingThird"))
-					SettingsMain.CameraMode.ChasingThird = Value;
-				else if (!strcmp(Setting, "NearDistanceFirst"))
-					SettingsMain.CameraMode.NearDistanceFirst = Value;
-				else if (!strcmp(Setting, "NearDistanceThird"))
-					SettingsMain.CameraMode.NearDistanceThird = Value;
-				else if (!strcmp(Setting, "OffsetX"))
-					SettingsMain.CameraMode.Offset.x = Value;
-				else if (!strcmp(Setting, "OffsetY"))
-					SettingsMain.CameraMode.Offset.y = Value;
-				else if (!strcmp(Setting, "OffsetZ"))
-					SettingsMain.CameraMode.Offset.z = Value;
 			}
 			else if (!strcmp(Section, "EquipmentMode")) {
 				// Applied the next time the engine repositions the sheathed weapon.

@@ -17,9 +17,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\TESReloaded\Core\CameraMode.h">
-      <Filter>Core</Filter>
-    </ClInclude>
     <ClInclude Include="..\TESReloaded\Core\CommandManager.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -115,9 +112,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\TESReloaded\Core\CameraMode.cpp">
-      <Filter>Core</Filter>
-    </ClCompile>
     <ClCompile Include="..\TESReloaded\Core\CommandManager.cpp">
       <Filter>Core</Filter>
     </ClCompile>

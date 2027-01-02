@@ -2813,7 +2813,7 @@ void ShaderManager::UpdateConstants() {
 		previousBlend = CurrentBlend;
 	}
 
-	IsThirdPersonView = Player->IsThirdPersonView(TheSettingManager->SettingsMain.CameraMode.Enabled, TheRenderManager->FirstPersonView);
+	IsThirdPersonView = Player->IsThirdPersonView();
 	TheRenderManager->GetSceneCameraData();
 
 	//Is fully init'd after two frame passes due to time calculations with sundir

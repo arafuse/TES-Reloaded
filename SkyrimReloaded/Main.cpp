@@ -4,7 +4,6 @@
 #include "RenderHook.h"
 #include "ShaderIOHook.h"
 #include "FormHook.h"
-#include "CameraMode.h"
 #include "SleepingMode.h"
 #include "PluginVersion.h"
 
@@ -51,7 +50,6 @@ extern "C" {
 			CreateFormLoadHook();
 			CreateSettingsHook();
 			CreateGameEventHook();
-			if (TheSettingManager->SettingsMain.CameraMode.Enabled) CreateCameraModeHook();
 			if (TheSettingManager->SettingsMain.SleepingMode.Enabled) CreateSleepingModeHook();
 		}
 		return true;

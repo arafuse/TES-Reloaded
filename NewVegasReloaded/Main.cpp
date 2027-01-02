@@ -3,7 +3,6 @@
 #include "RenderHook.h"
 #include "ShaderIOHook.h"
 #include "FormHook.h"
-#include "CameraMode.h"
 #include "SleepingMode.h"
 #include "WeatherMode.h"
 #include "FlyCam.h"
@@ -42,7 +41,6 @@ extern "C" {
 			CreateSettingsHook();
 			CreateShadowsHook();
 			if (TheSettingManager->SettingsMain.Main.MemoryManagement) CreateMemoryManagementHook();
-			if (TheSettingManager->SettingsMain.CameraMode.Enabled) CreateCameraModeHook();
 			if (TheSettingManager->SettingsMain.SleepingMode.Enabled) CreateSleepingModeHook();
 			if (TheSettingManager->SettingsMain.FlyCam.Enabled) CreateFlyCamHook();
 			if (TheSettingManager->SettingsMain.WeatherMode.Enabled) CreateWeatherModeHook();

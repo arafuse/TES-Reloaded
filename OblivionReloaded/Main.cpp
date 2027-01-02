@@ -5,7 +5,6 @@
 #include "FormHook.h"
 #include "GrassMode.h"
 #include "MountedCombat.h"
-#include "CameraMode.h"
 #include "SleepingMode.h"
 #include "WeatherMode.h"
 #include "Animation.h"
@@ -65,7 +64,6 @@ extern "C" {
 			CreateSunShadowStealthHook();
 			CreateWindHook();
 			CreateCoSave(Interface);
-			if (TheSettingManager->SettingsMain.CameraMode.Enabled) CreateCameraModeHook();
 
 			if (TheSettingManager->SettingsMain.EquipmentMode.Enabled) {
 				CreateEquipmentHook();
